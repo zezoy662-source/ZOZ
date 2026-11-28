@@ -4,38 +4,37 @@
 
 ZOZ is an independent digital identity project: a home for websites, products and ideas, with a long-term vision to grow into a domain ecosystem and marketplace.
 
-## Current website
+## Current site
 
-This repository contains a lightweight, responsive static landing page.
+- Arabic and English landing page with RTL support.
+- Responsive layout.
+- Private owner dashboard at `/admin/`.
+- Google sign-in restricted to `waelmo1012@gmail.com`.
+- Project management API backed by Neon Postgres.
+- Audit log for project create/update/delete actions.
 
-- English and Arabic interface with RTL support
-- Responsive desktop and mobile layout
-- Custom SVG favicon
-- Custom 404 page
-- Basic security headers for Cloudflare Pages
-- No framework, build command, paid dependency, or environment variables required
+## Deployment
 
-## Deploy on Cloudflare Pages
+This repository is configured for a Cloudflare Worker with Static Assets (not Cloudflare Pages).
 
-1. Open the Cloudflare dashboard.
-2. Go to **Workers & Pages** → **Create** → **Pages** → **Connect to Git**.
-3. Select the GitHub repository `zezoy662-source/ZOZ`.
-4. Set the production branch to `main`.
-5. Choose **Framework preset: None**.
-6. Leave **Build command** empty.
-7. Set **Build output directory** to `/` (the repository root).
-8. Deploy.
+1. Install dependencies with `npm install`.
+2. In the Cloudflare dashboard, open the `zoz` Worker and add a secret named `DATABASE_URL`.
+3. Use the pooled Neon connection string for the ZOZ project's `zoz` database. Do not commit it to GitHub or put it in frontend code.
+4. Deploy with `npm run deploy` (or `npx wrangler deploy`).
 
-Cloudflare will assign a `*.pages.dev` address if the project name is available. The exact address must be confirmed in the dashboard.
+The Worker also has a non-secret `NEON_AUTH_URL` configured in `wrangler.jsonc`.
+
+## Owner authentication
+
+The dashboard uses Neon Auth / Better Auth with Google sign-in. Only the verified email `waelmo1012@gmail.com` is authorized by the Worker API. The browser-side check is only for display; every API request is independently checked on the server.
+
+## Database
+
+The ZOZ Neon project contains:
+
+- `public.projects` — managed website/product/domain records.
+- `public.admin_audit_log` — owner action history.
 
 ## Important scope note
 
-The current site is a brand/landing page. It does **not** register public domain names, create custom TLDs, provision DNS zones, or create subdomains automatically. Those capabilities require a domain registrar or DNS provider integration and will be developed separately.
-
-## Project direction
-
-1. Establish the ZOZ brand and public website.
-2. Add a private owner dashboard.
-3. Add project and domain inventory management.
-4. Integrate a registrar/DNS provider when the project is ready.
-5. Expand into a domain marketplace with appropriate verification and payment safeguards.
+ZOZ currently does not register public domain names, create custom TLDs, provision DNS zones, or provide a live domain marketplace. Those capabilities require registrar/DNS integrations and will be developed separately.
