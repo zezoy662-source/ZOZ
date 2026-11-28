@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#090b14">
+<title>ZOZ — لوحة الإدارة</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:dark;--bg:#090b14;--panel:#111525;--line:#ffffff18;--muted:#a4acc2;--text:#f7f8ff;--violet:#9b87ff;--cyan:#7ce6dc}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% 0%,#6f54ff20,transparent 35%),var(--bg);color:var(--text);font-family:Tahoma,Arial,sans-serif;min-height:100vh}.wrap{width:min(1080px,calc(100% - 32px));margin:auto}.top{display:flex;justify-content:space-between;align-items:center;padding:24px 0;border-bottom:1px solid var(--line)}.brand{font-weight:900;letter-spacing:3px;font-size:22px}.brand span{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,#b6a7ff,#6850e8);color:#090b14;margin-left:8px}.muted{color:var(--muted)}.panel{background:#111525dd;border:1px solid var(--line);border-radius:20px;padding:26px;margin:28px 0}.center{text-align:center;max-width:480px;margin:12vh auto}.btn{border:1px solid var(--line);border-radius:11px;background:#ffffff08;color:var(--text);padding:11px 16px;font:inherit;cursor:pointer}.btn.primary{background:linear-gradient(135deg,#b2a3ff,#7961f0);color:#0b0b16;border:0;font-weight:bold}.btn.danger{border-color:#ff777755;color:#ffaaaa}.btn:disabled{opacity:.5;cursor:not-allowed}h1{font-size:30px;margin:0 0 8px}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0}.stat{padding:18px;border:1px solid var(--line);border-radius:14px;background:#ffffff05}.stat b{font-size:25px;display:block}.stat small{color:var(--muted)}.field{display:grid;gap:7px;margin:12px 0}.field input,.field textarea,.field select{width:100%;background:#090d19;border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--text);font:inherit}.field textarea{min-height:80px;resize:vertical}.projects{display:grid;gap:10px}.project{border:1px solid var(--line);border-radius:13px;padding:16px;display:flex;justify-content:space-between;gap:12px;align-items:center}.project h3{margin:0 0 5px}.project p{margin:0;color:var(--muted);font-size:13px}.hidden{display:none!important}.error{color:#ff9e9e;margin:10px 0}.success{color:var(--cyan);margin:10px 0}.small{font-size:12px;color:var(--muted)}@media(max-width:650px){.stats{grid-template-columns:1fr}.project{align-items:flex-start;flex-direction:column}.center{margin-top:8vh}.panel{padding:18px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top"><div class="brand"><span>Z</span> ZOZ <small class="muted" style="letter-spacing:0;font-size:12px">ADMIN</small></div><button id="logout" class="btn hidden">تسجيل الخروج</button></header>
+<section id="login" class="panel center"><h1>لوحة إدارة ZOZ</h1><p class="muted">مساحة خاصة بمالك المشروع. سجّل الدخول بحساب Google المعتمد.</p><button id="google" class="btn primary">المتابعة باستخدام Google</button><p id="loginError" class="error"></p><p class="small">الدخول مسموح فقط للحساب المعتمد لدى المالك.</p></section>
+<main id="dashboard" class="hidden">
+<div class="panel"><div class="row" style="justify-content:space-between"><div><h1>إدارة المشاريع</h1><p class="muted">إضافة المواقع والمنتجات وتحديث بياناتها.</p></div><span id="who" class="small"></span></div>
+<div class="stats"><div class="stat"><b id="count">0</b><small>إجمالي المشاريع</small></div><div class="stat"><b id="active">0</b><small>مشاريع نشطة</small></div><div class="stat"><b id="paused">0</b><small>متوقفة / مؤرشفة</small></div></div></div>
+<div class="panel"><h2 id="formTitle">إضافة مشروع</h2><form id="projectForm">
+<input type="hidden" id="projectId">
+<div class="field"><label for="name">اسم المشروع</label><input id="name" maxlength="120" required></div>
+<div class="field"><label for="description">الوصف</label><textarea id="description" maxlength="2000"></textarea></div>
+<div class="field"><label for="url">رابط المشروع</label><input id="url" type="url" placeholder="https://"></div>
+<div class="row"><div class="field" style="flex:1"><label for="category">النوع</label><select id="category"><option value="website">موقع</option><option value="product">منتج</option><option value="domain">دومين</option><option value="other">أخرى</option></select></div><div class="field" style="flex:1"><label for="status">الحالة</label><select id="status"><option value="active">نشط</option><option value="development">قيد التطوير</option><option value="paused">متوقف</option><option value="archived">مؤرشف</option></select></div></div>
+<div class="row"><button class="btn primary" type="submit">حفظ المشروع</button><button class="btn" type="button" id="cancelEdit">إلغاء</button></div><p id="formMessage"></p></form></div>
+<div class="panel"><h2>المشاريع الحالية</h2><div id="projects" class="projects"><p class="muted">جارٍ التحميل…</p></div></div>
+<div class="panel"><h2>سجل الإدارة</h2><div id="audit" class="projects"><p class="muted">جارٍ التحميل…</p></div></div>
+</main>
+</div>
+<script type="module">
+import { createAuthClient } from "https://esm.sh/better-auth@1.4.5/client";
+const auth = createAuthClient({ baseURL: "https://ep-damp-bonus-bgjmnyxi.neonauth.c-9.eu-central-1.aws.neon.tech/zoz/auth" });
+const $ = id => document.getElementById(id);
+let projects = [];
+function message(text, kind="error"){ $("formMessage").className=kind; $("formMessage").textContent=text; }
+async function api(path, options={}) {
+  const response = await fetch("/api/"+path,{...options,credentials:"include",headers:{"content-type":"application/json",...(options.headers||{})}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok) throw new Error(data.error||"تعذر تنفيذ الطلب");
+  return data;
+}
+function resetForm(){ $("projectId").value=""; $("projectForm").reset(); $("formTitle").textContent="إضافة مشروع"; $("cancelEdit").classList.add("hidden"); message(""); }
+function render(){
+  $("count").textContent=projects.length;
+  $("active").textContent=projects.filter(p=>p.status==="active").length;
+  $("paused").textContent=projects.filter(p=>["paused","archived"].includes(p.status)).length;
+  $("projects").innerHTML="";
+  if(!projects.length){$("projects").innerHTML='<p class="muted">لا توجد مشاريع بعد. أضف أول مشروع من النموذج.</p>';return;}
+  for(const p of projects){
+    const el=document.createElement("article");el.className="project";
+    const info=document.createElement("div");
+    const h=document.createElement("h3");h.textContent=p.name;
+    const desc=document.createElement("p");desc.textContent=(p.description||"بدون وصف")+" · "+p.status;
+    info.append(h,desc);
+    const actions=document.createElement("div");actions.className="row";
+    const edit=document.createElement("button");edit.className="btn";edit.textContent="تعديل";edit.onclick=()=>{ $("projectId").value=p.id;$("name").value=p.name;$("description").value=p.description;$("url").value=p.url;$("category").value=p.category;$("status").value=p.status;$("formTitle").textContent="تعديل المشروع";$("cancelEdit").classList.remove("hidden");window.scrollTo({top:0,behavior:"smooth"});};
+    const del=document.createElement("button");del.className="btn danger";del.textContent="حذف";del.onclick=async()=>{if(!confirm("تأكيد حذف "+p.name+"؟"))return;try{await api("projects/"+p.id,{method:"DELETE"});await load();}catch(e){alert(e.message)}};
+    actions.append(edit,del);el.append(info,actions);$("projects").append(el);
+  }
+}
+async function load(){
+  const data=await api("projects");projects=data.projects||[];render();
+  const log=await api("audit");$("audit").innerHTML="";
+  for(const e of (log.events||[])){const item=document.createElement("p");item.className="small";item.textContent=new Date(e.created_at).toLocaleString("ar-EG")+" — "+e.action+" — "+(e.details?.name||e.entity_type);$("audit").append(item);}
+  if(!log.events?.length)$("audit").innerHTML='<p class="muted">لا توجد عمليات مسجلة بعد.</p>';
+}
+async function showSession(){
+  const {data}=await auth.getSession();
+  const user=data?.user;
+  if(user?.email?.toLowerCase()==="waelmo1012@gmail.com"){
+    $("login").classList.add("hidden");$("dashboard").classList.remove("hidden");$("logout").classList.remove("hidden");$("who").textContent=user.email;
+    try{await load()}catch(e){$("projects").textContent=e.message}
+  }else{
+    $("login").classList.remove("hidden");$("dashboard").classList.add("hidden");$("logout").classList.add("hidden");
+    if(user) $("loginError").textContent="هذا الحساب غير مخوّل لإدارة ZOZ.";
+  }
+}
+$("google").onclick=async()=>{ $("loginError").textContent="";await auth.signIn.social({provider:"google",callbackURL:location.origin+"/admin/"}); };
+$("logout").onclick=async()=>{await auth.signOut();location.reload()};
+$("projectForm").onsubmit=async e=>{e.preventDefault();const id=$("projectId").value;const body={name:$("name").value,description:$("description").value,url:$("url").value,category:$("category").value,status:$("status").value};try{await api("projects"+(id?"/"+id:""),{method:id?"PATCH":"POST",body:JSON.stringify(body)});message("تم حفظ المشروع بنجاح","success");resetForm();await load()}catch(err){message(err.message)}};
+$("cancelEdit").onclick=resetForm;
+showSession().catch(()=>{$("loginError").textContent="تعذر التحقق من الجلسة. حاول مرة أخرى."});
+</script>
+</body></html>
