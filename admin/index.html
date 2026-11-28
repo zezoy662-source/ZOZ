@@ -28,9 +28,17 @@
 </main>
 </div>
 <script type="module">
-import { createAuthClient } from "https://esm.sh/better-auth@1.4.5/client";
-const auth = createAuthClient({ baseURL: location.origin + "/auth" });
 const $ = id => document.getElementById(id);
+async function authRequest(path, options={}) {
+  const response = await fetch("/auth/"+path, {
+    ...options,
+    credentials: "include",
+    headers: { "content-type": "application/json", ...(options.headers || {}) }
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || data.error || "فشل الاتصال بخدمة تسجيل الدخول ("+response.status+")");
+  return data;
+}
 let projects = [];
 function message(text, kind="error"){ $("formMessage").className=kind; $("formMessage").textContent=text; }
 async function api(path, options={}) {
@@ -65,8 +73,8 @@ async function load(){
   if(!log.events?.length)$("audit").innerHTML='<p class="muted">لا توجد عمليات مسجلة بعد.</p>';
 }
 async function showSession(){
-  const {data}=await auth.getSession();
-  const user=data?.user;
+  const sessionData=await authRequest("get-session");
+  const user=sessionData?.user || sessionData?.data?.user;
   if(user?.email?.toLowerCase()==="waelmo1012@gmail.com"){
     $("login").classList.add("hidden");$("dashboard").classList.remove("hidden");$("logout").classList.remove("hidden");$("who").textContent=user.email;
     try{await load()}catch(e){$("projects").textContent=e.message}
@@ -75,8 +83,26 @@ async function showSession(){
     if(user) $("loginError").textContent="هذا الحساب غير مخوّل لإدارة ZOZ.";
   }
 }
-$("google").onclick=async()=>{ $("loginError").textContent="";await auth.signIn.social({provider:"google",callbackURL:location.origin+"/admin/"}); };
-$("logout").onclick=async()=>{await auth.signOut();location.reload()};
+$("google").onclick=async()=>{
+  const button=$("google");
+  button.disabled=true;
+  $("loginError").textContent="جارٍ الاتصال بحساب Google…";
+  try {
+    const result=await authRequest("sign-in/social",{
+      method:"POST",
+      body:JSON.stringify({provider:"google",callbackURL:location.origin+"/admin/"})
+    });
+    if(!result.url) throw new Error("خدمة تسجيل الدخول لم تُرجع رابط Google. راجع إعداد مزود Google في Neon Auth.");
+    location.assign(result.url);
+  } catch(error) {
+    $("loginError").textContent=error.message || "تعذر بدء تسجيل الدخول. حاول مرة أخرى.";
+    button.disabled=false;
+  }
+};
+$("logout").onclick=async()=>{
+  try { await authRequest("sign-out",{method:"POST"}); }
+  finally { location.reload(); }
+};
 $("projectForm").onsubmit=async e=>{e.preventDefault();const id=$("projectId").value;const body={name:$("name").value,description:$("description").value,url:$("url").value,category:$("category").value,status:$("status").value};try{await api("projects"+(id?"/"+id:""),{method:id?"PATCH":"POST",body:JSON.stringify(body)});message("تم حفظ المشروع بنجاح","success");resetForm();await load()}catch(err){message(err.message)}};
 $("cancelEdit").onclick=resetForm;
 showSession().catch(()=>{$("loginError").textContent="تعذر التحقق من الجلسة. حاول مرة أخرى."});
