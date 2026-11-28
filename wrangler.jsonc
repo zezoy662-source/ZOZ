@@ -7,7 +7,7 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/auth/*"]
   },
   "vars": {
     "NEON_AUTH_URL": "https://ep-damp-bonus-bgjmnyxi.neonauth.c-9.eu-central-1.aws.neon.tech/zoz/auth"
