@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "zoz",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "NEON_AUTH_URL": "https://ep-damp-bonus-bgjmnyxi.neonauth.c-9.eu-central-1.aws.neon.tech/zoz/auth"
+  }
+}
