@@ -48,9 +48,9 @@ async function proxyAuth(request, env) {
   responseHeaders.delete("set-cookie");
   for (const cookie of cookies) {
     const rewritten = cookie
-      .replace(/;\\s*Domain=[^;]+/ig, "")
-      .replace(/;\\s*Path=[^;]+/ig, "; Path=/");
-    responseHeaders.append("set-cookie", /;\\s*Path=/i.test(rewritten) ? rewritten : rewritten + "; Path=/");
+      .replace(/;\s*Domain=[^;]+/ig, "")
+      .replace(/;\s*Path=[^;]+/ig, "; Path=/");
+    responseHeaders.append("set-cookie", /;\s*Path=/i.test(rewritten) ? rewritten : rewritten + "; Path=/");
   }
   responseHeaders.delete("access-control-allow-origin");
   responseHeaders.delete("access-control-allow-credentials");
