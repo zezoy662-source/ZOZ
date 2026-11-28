@@ -29,7 +29,7 @@
 </div>
 <script type="module">
 import { createAuthClient } from "https://esm.sh/better-auth@1.4.5/client";
-const auth = createAuthClient({ baseURL: "https://ep-damp-bonus-bgjmnyxi.neonauth.c-9.eu-central-1.aws.neon.tech/zoz/auth" });
+const auth = createAuthClient({ baseURL: location.origin + "/auth" });
 const $ = id => document.getElementById(id);
 let projects = [];
 function message(text, kind="error"){ $("formMessage").className=kind; $("formMessage").textContent=text; }
