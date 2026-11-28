@@ -30,6 +30,33 @@ function validProject(body) {
     ["active", "development", "paused", "archived"].includes(body.status ?? "active");
 }
 
+async function proxyAuth(request, env) {
+  if (!env.NEON_AUTH_URL) return json({ error: "Authentication is not configured." }, 503);
+  const base = env.NEON_AUTH_URL.endsWith("/") ? env.NEON_AUTH_URL : env.NEON_AUTH_URL + "/";
+  const upstreamUrl = new URL(request.url);
+  const suffix = upstreamUrl.pathname.replace(/^\\/auth\\/?/, "");
+  const target = new URL(suffix + upstreamUrl.search, base);
+  const headers = new Headers(request.headers);
+  headers.delete("host");
+  headers.set("x-forwarded-host", new URL(request.url).host);
+  headers.set("x-forwarded-proto", "https");
+  const init = { method: request.method, headers, redirect: "manual" };
+  if (request.method !== "GET" && request.method !== "HEAD") init.body = request.body;
+  const upstream = await fetch(target, init);
+  const responseHeaders = new Headers(upstream.headers);
+  const cookies = upstream.headers.getSetCookie?.() || [];
+  responseHeaders.delete("set-cookie");
+  for (const cookie of cookies) {
+    const rewritten = cookie
+      .replace(/;\\s*Domain=[^;]+/ig, "")
+      .replace(/;\\s*Path=[^;]+/ig, "; Path=/");
+    responseHeaders.append("set-cookie", /;\\s*Path=/i.test(rewritten) ? rewritten : rewritten + "; Path=/");
+  }
+  responseHeaders.delete("access-control-allow-origin");
+  responseHeaders.delete("access-control-allow-credentials");
+  return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders });
+}
+
 async function api(request, env) {
   if (!env.DATABASE_URL || !env.NEON_AUTH_URL) return json({ error: "Server is not configured." }, 503);
   const owner = await getOwnerSession(request, env);
@@ -92,6 +119,13 @@ async function api(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/auth" || url.pathname.startsWith("/auth/")) {
+      try { return await proxyAuth(request, env); }
+      catch (error) {
+        console.error("ZOZ Auth proxy error", error);
+        return json({ error: "Authentication service unavailable." }, 502);
+      }
+    }
     if (url.pathname.startsWith("/api/")) {
       if (!["GET", "POST", "PATCH", "DELETE"].includes(request.method)) {
         return json({ error: "Method not allowed." }, 405);
