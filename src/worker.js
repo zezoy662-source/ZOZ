@@ -34,7 +34,7 @@ async function proxyAuth(request, env) {
   if (!env.NEON_AUTH_URL) return json({ error: "Authentication is not configured." }, 503);
   const base = env.NEON_AUTH_URL.endsWith("/") ? env.NEON_AUTH_URL : env.NEON_AUTH_URL + "/";
   const upstreamUrl = new URL(request.url);
-  const suffix = upstreamUrl.pathname.replace(/^\\/auth\\/?/, "");
+  const suffix = upstreamUrl.pathname.replace(/^\/auth\/?/, "");
   const target = new URL(suffix + upstreamUrl.search, base);
   const headers = new Headers(request.headers);
   headers.delete("host");
