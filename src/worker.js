@@ -37,9 +37,11 @@ async function proxyAuth(request, env) {
   const suffix = upstreamUrl.pathname.replace(/^\/auth\/?/, "");
   const target = new URL(suffix + upstreamUrl.search, base);
   const headers = new Headers(request.headers);
+  // Do not forward the public Worker hostname as x-forwarded-host.
+  // Neon Managed Auth validates its upstream hostname and rejects this proxy header.
   headers.delete("host");
-  headers.set("x-forwarded-host", new URL(request.url).host);
-  headers.set("x-forwarded-proto", "https");
+  headers.delete("x-forwarded-host");
+  headers.delete("x-forwarded-proto");
   const init = { method: request.method, headers, redirect: "manual" };
   if (request.method !== "GET" && request.method !== "HEAD") init.body = request.body;
   const upstream = await fetch(target, init);
