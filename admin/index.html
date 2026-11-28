@@ -29,16 +29,10 @@
 </div>
 <script type="module">
 const $ = id => document.getElementById(id);
-async function authRequest(path, options={}) {
-  const response = await fetch("/auth/"+path, {
-    ...options,
-    credentials: "include",
-    headers: { "content-type": "application/json", ...(options.headers || {}) }
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || data.error || "فشل الاتصال بخدمة تسجيل الدخول ("+response.status+")");
-  return data;
-}
+// Use Neon's Managed Auth client: it handles the OAuth token_verifier
+// and session restoration required by Neon Auth.
+import { createAuthClient } from "https://esm.sh/@neondatabase/auth@0.7.0-beta?bundle";
+const authClient = createAuthClient(location.origin + "/auth");
 let projects = [];
 function message(text, kind="error"){ $("formMessage").className=kind; $("formMessage").textContent=text; }
 async function api(path, options={}) {
@@ -73,8 +67,9 @@ async function load(){
   if(!log.events?.length)$("audit").innerHTML='<p class="muted">لا توجد عمليات مسجلة بعد.</p>';
 }
 async function showSession(){
-  const sessionData=await authRequest("get-session");
-  const user=sessionData?.user || sessionData?.data?.user;
+  const sessionResult = await authClient.getSession();
+  if (sessionResult?.error) throw sessionResult.error;
+  const user = sessionResult?.data?.user;
   if(user?.email?.toLowerCase()==="waelmo1012@gmail.com"){
     $("login").classList.add("hidden");$("dashboard").classList.remove("hidden");$("logout").classList.remove("hidden");$("who").textContent=user.email;
     try{await load()}catch(e){$("projects").textContent=e.message}
@@ -88,20 +83,21 @@ $("google").onclick=async()=>{
   button.disabled=true;
   $("loginError").textContent="جارٍ الاتصال بحساب Google…";
   try {
-    const result=await authRequest("sign-in/social",{
-      method:"POST",
-      body:JSON.stringify({provider:"google",callbackURL:location.origin+"/admin/"})
+    const result = await authClient.signIn.social({
+      provider: "google",
+      callbackURL: location.origin + "/admin/"
     });
-    if(!result.url) throw new Error("خدمة تسجيل الدخول لم تُرجع رابط Google. راجع إعداد مزود Google في Neon Auth.");
-    location.assign(result.url);
+    if (result?.error) throw result.error;
   } catch(error) {
     $("loginError").textContent=error.message || "تعذر بدء تسجيل الدخول. حاول مرة أخرى.";
     button.disabled=false;
   }
 };
 $("logout").onclick=async()=>{
-  try { await authRequest("sign-out",{method:"POST"}); }
-  finally { location.reload(); }
+  try {
+    const result = await authClient.signOut();
+    if (result?.error) throw result.error;
+  } finally { location.reload(); }
 };
 $("projectForm").onsubmit=async e=>{e.preventDefault();const id=$("projectId").value;const body={name:$("name").value,description:$("description").value,url:$("url").value,category:$("category").value,status:$("status").value};try{await api("projects"+(id?"/"+id:""),{method:id?"PATCH":"POST",body:JSON.stringify(body)});message("تم حفظ المشروع بنجاح","success");resetForm();await load()}catch(err){message(err.message)}};
 $("cancelEdit").onclick=resetForm;
