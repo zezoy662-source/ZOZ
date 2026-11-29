@@ -63,6 +63,13 @@ async function proxyAuth(request, env) {
 async function api(request, env) {
   const url = new URL(request.url);
 
+  if (request.method === "GET" && url.pathname === "/api/store-settings") {
+    if (!env.DATABASE_URL) return json({ store: { store_name: "ZOZ", tagline: "سوق الدومينات والهويات الرقمية", announcement: "", marketplace_enabled: true } });
+    const sql = neon(env.DATABASE_URL);
+    const [settings] = await sql`SELECT store_name, tagline, announcement, marketplace_enabled FROM public.store_settings WHERE id=1`;
+    return json({ store: settings || { store_name: "ZOZ", tagline: "سوق الدومينات والهويات الرقمية", announcement: "", marketplace_enabled: true } });
+  }
+
   // RDAP lookup is public and independent of Neon database/auth configuration.
   if (request.method === "GET" && url.pathname === "/api/domain-check") {
     const domain = (url.searchParams.get("domain") || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -109,6 +116,9 @@ async function api(request, env) {
 
   // Public marketplace catalogue: only approved listings are visible.
   if (request.method === "GET" && url.pathname === "/api/marketplace/listings") {
+    const [storeSettings] = await sql`SELECT marketplace_enabled FROM public.store_settings WHERE id=1`;
+    if (storeSettings && !storeSettings.marketplace_enabled) return json({ listings: [], marketplace_enabled: false, message: "السوق متوقف مؤقتًا للصيانة." });
+
     const term = (url.searchParams.get("q") || "").trim().slice(0, 80);
     const rows = term
       ? await sql`SELECT id, domain_name, description, asking_price, currency, category, featured, created_at FROM public.domain_listings WHERE status='active' AND (domain_name ILIKE ${"%" + term + "%"} OR description ILIKE ${"%" + term + "%"}) ORDER BY featured DESC, created_at DESC LIMIT 60`
@@ -118,6 +128,9 @@ async function api(request, env) {
 
   // Authenticated sellers submit listings for manual approval.
   if (request.method === "POST" && url.pathname === "/api/marketplace/listings") {
+    const [storeSettings] = await sql`SELECT marketplace_enabled FROM public.store_settings WHERE id=1`;
+    if (storeSettings && !storeSettings.marketplace_enabled) return json({ error: "إضافة الدومينات متوقفة مؤقتًا." }, 503);
+
     if (!identity) return json({ error: "سجّل الدخول أولاً لإضافة دومين." }, 401);
     const body = await request.json().catch(() => null);
     const domain = String(body?.domain_name || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -200,6 +213,24 @@ async function api(request, env) {
   }
 
   if (!owner) return json({ error: "Unauthorized" }, 401);
+
+  if (request.method === "GET" && url.pathname === "/api/admin/store-settings") {
+    const [settings] = await sql`SELECT store_name, tagline, support_email, announcement, marketplace_enabled, updated_at FROM public.store_settings WHERE id=1`;
+    return json({ store: settings });
+  }
+  if (request.method === "PATCH" && url.pathname === "/api/admin/store-settings") {
+    const body = await request.json().catch(() => null);
+    const valid = body && typeof body.store_name === "string" && body.store_name.trim().length >= 1 && body.store_name.trim().length <= 80 &&
+      typeof body.tagline === "string" && body.tagline.length <= 180 &&
+      typeof body.support_email === "string" && body.support_email.length <= 254 &&
+      (body.support_email === "" || /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(body.support_email)) &&
+      typeof body.announcement === "string" && body.announcement.length <= 500 &&
+      typeof body.marketplace_enabled === "boolean";
+    if (!valid) return json({ error: "راجع البيانات المدخلة؛ يوجد حقل غير صالح أو أطول من المسموح." }, 400);
+    const [settings] = await sql`UPDATE public.store_settings SET store_name=${body.store_name.trim()}, tagline=${body.tagline.trim()}, support_email=${body.support_email.trim()}, announcement=${body.announcement.trim()}, marketplace_enabled=${body.marketplace_enabled}, updated_at=now(), updated_by=${owner.email} WHERE id=1 RETURNING store_name, tagline, support_email, announcement, marketplace_enabled, updated_at`;
+    await sql`INSERT INTO public.admin_audit_log (actor_email, action, entity_type, details) VALUES (${owner.email}, 'update', 'store_settings', ${JSON.stringify({store_name:settings.store_name,marketplace_enabled:settings.marketplace_enabled})}::jsonb)`;
+    return json({ store: settings });
+  }
 
   if (request.method === "GET" && url.pathname === "/api/admin/overview") {
     const [users, pending, active, inquiries] = await Promise.all([
