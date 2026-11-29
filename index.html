@@ -39,6 +39,7 @@ $("login").onclick=()=>session().then(u=>u?$("accountHub").scrollIntoView({behav
     const store=data.store||{};
     const name=store.store_name||"ZOZ";
     document.title=name+" — "+(store.tagline||"سوق الدومينات والهويات الرقمية");
+    const lead=document.querySelector(".lead");if(lead&&store.tagline)lead.textContent=store.tagline;
     const brand=document.querySelector(".brand");
     if(brand&&brand.lastChild&&brand.lastChild.nodeType===Node.TEXT_NODE)brand.lastChild.nodeValue=name;
     const banner=$("storeAnnouncementBanner");
