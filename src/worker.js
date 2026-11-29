@@ -244,19 +244,16 @@ async function api(request, env) {
     const domain = String(body?.domain_name || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
     const validDomain = domain.length <= 253 && /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
     const price = body?.asking_price === "" || body?.asking_price == null ? null : Number(body.asking_price);
-    if (!validDomain || String(body?.description || "").length > 1500 || (price !== null && (!Number.isFinite(price) || price < 0)) || !["USD","EGP"].includes(body?.currency || "USD")) {
-      return json({ error: "راجع اسم الدومين والوصف والسعر." }, 400);
+    const requestedDays = Number(body?.requested_days || 7);
+    const requestedBudget = body?.requested_budget == null || body.requested_budget === "" ? null : Number(body.requested_budget);
+    const category = body?.category || "brand";
+    if (!validDomain || String(body?.description || "").length > 1500 || (price !== null && (!Number.isFinite(price) || price < 0)) || !["USD","EGP"].includes(body?.currency || "USD") || !["brand","business","technology","other"].includes(category) || !Number.isInteger(requestedDays) || requestedDays < 1 || requestedDays > 90 || (requestedBudget !== null && (!Number.isFinite(requestedBudget) || requestedBudget < 0))) {
+      return json({ error: "راجع اسم الدومين والوصف والسعر والتصنيف وبيانات الإعلان." }, 400);
     }
     try {
       const [listing] = await sql`INSERT INTO public.domain_listings (domain_name, normalized_domain, description, asking_price, currency, category, seller_email, seller_name, status)
-        VALUES (${domain}, ${domain}, ${String(body.description || "").trim()}, ${price}, ${body.currency || "USD"}, ${String(body.category || "brand").slice(0,40)}, ${identity.email}, ${identity.name}, 'pending')
+        VALUES (${domain}, ${domain}, ${String(body.description || "").trim()}, ${price}, ${body.currency || "USD"}, ${category}, ${identity.email}, ${identity.name}, 'pending')
         RETURNING id, domain_name, status, created_at`;
-      const requestedDays = Number(body?.requested_days || 7);
-      const requestedBudget = body?.requested_budget == null || body.requested_budget === "" ? null : Number(body.requested_budget);
-      if (!Number.isInteger(requestedDays) || requestedDays < 1 || requestedDays > 90 || (requestedBudget !== null && (!Number.isFinite(requestedBudget) || requestedBudget < 0))) {
-        await sql`DELETE FROM public.domain_listings WHERE id=${listing.id}`;
-        return json({ error: "مدة الإعلان أو الميزانية المقترحة غير صالحة." }, 400);
-      }
       const [adRequest] = await sql`INSERT INTO public.ad_requests (listing_id,user_email,requested_days,requested_budget)
         VALUES (${listing.id},${identity.email},${requestedDays},${requestedBudget}) RETURNING id,status,requested_days`;
       return json({ listing, ad_request: adRequest, message: "تم استلام طلب الإعلان الممول. لن يظهر الدومين في السوق قبل مراجعة الإدارة وتأكيد الدفع." }, 201);
