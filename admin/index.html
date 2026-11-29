@@ -13,7 +13,7 @@
 <div class="wrap">
 <header class="top"><div class="brand"><span>Z</span> ZOZ <small class="muted" style="letter-spacing:0;font-size:12px">ADMIN</small></div><button id="logout" class="btn hidden">تسجيل الخروج</button></header>
 <section id="login" class="panel center"><h1>لوحة إدارة ZOZ</h1><p class="muted">مساحة خاصة بمالك المشروع. سجّل الدخول بحساب Google المعتمد.</p><button id="google" class="btn primary">المتابعة باستخدام Google</button><p id="loginError" class="error"></p><p class="small">الدخول مسموح فقط للحساب المعتمد لدى المالك.</p></section>
-<main id="dashboard" class="hidden"><aside id="adminSide"><h3>ZOZ · الإدارة</h3><a href="#adminHome">الرئيسية</a><a href="#projectsPanel">المشاريع</a><a href="#auditPanel">سجل الإدارة</a><a href="#listingsPanel">عروض الدومينات</a><a href="#usersPanel">المستخدمون</a><a href="/messages.html">الرسائل والمحادثات</a></aside><div id="adminContent"><section class="adminHome" id="adminHome"><h1>مركز إدارة ZOZ</h1><p>نظرة سريعة وتنقل مباشر إلى أقسام الإدارة.</p><div class="adminQuick"><a href="#listingsPanel">مراجعة العروض</a><a href="/messages.html">صندوق الرسائل</a><a href="#projectsPanel">إدارة المشاريع</a><a href="#usersPanel">إدارة المستخدمين</a></div><div class="stats" id="overviewStats"><div class="stat"><b id="totalUsers">—</b><small>الحسابات المسجلة</small></div><div class="stat"><b id="pendingListings">—</b><small>عروض تنتظر المراجعة</small></div><div class="stat"><b id="activeListings">—</b><small>دومينات منشورة</small></div><div class="stat"><b id="totalInquiries">—</b><small>استفسارات المشترين</small></div></div></section>
+<main id="dashboard" class="hidden"><aside id="adminSide"><h3>ZOZ · الإدارة</h3><a href="#adminHome">الرئيسية</a><a href="#projectsPanel">المشاريع</a><a href="#auditPanel">سجل الإدارة</a><a href="#listingsPanel">عروض الدومينات</a><a href="#usersPanel">المستخدمون</a><a href="#settingsPanel">الإعدادات</a><a href="/messages.html">الرسائل والمحادثات</a></aside><div id="adminContent"><section class="adminHome" id="adminHome"><h1>مركز إدارة ZOZ</h1><p>نظرة سريعة وتنقل مباشر إلى أقسام الإدارة.</p><div class="adminQuick"><a href="#listingsPanel">مراجعة العروض</a><a href="/messages.html">صندوق الرسائل</a><a href="#projectsPanel">إدارة المشاريع</a><a href="#usersPanel">إدارة المستخدمين</a></div><div class="stats" id="overviewStats"><div class="stat"><b id="totalUsers">—</b><small>الحسابات المسجلة</small></div><div class="stat"><b id="pendingListings">—</b><small>عروض تنتظر المراجعة</small></div><div class="stat"><b id="activeListings">—</b><small>دومينات منشورة</small></div><div class="stat"><b id="totalInquiries">—</b><small>استفسارات المشترين</small></div></div></section>
 <div class="panel"><div class="row" style="justify-content:space-between"><div><h1>إدارة المشاريع</h1><p class="muted">إضافة المواقع والمنتجات وتحديث بياناتها.</p></div><span id="who" class="small"></span></div>
 <div class="stats"><div class="stat"><b id="count">0</b><small>إجمالي المشاريع</small></div><div class="stat"><b id="active">0</b><small>مشاريع نشطة</small></div><div class="stat"><b id="paused">0</b><small>متوقفة / مؤرشفة</small></div></div></div>
 <div class="panel"><h2 id="formTitle">إضافة مشروع</h2><form id="projectForm">
@@ -28,6 +28,19 @@
 <div class="panel" id="listingsPanel"><h2>سوق الدومينات — مراجعة العروض</h2><p class="muted">العروض الجديدة لا تظهر للعامة إلا بعد الموافقة عليها.</p><div id="domainListings" class="projects"><p class="muted">جارٍ التحميل…</p></div></div>
 <div class="panel" id="usersPanel"><div class="row" style="justify-content:space-between"><div><h2>المستخدمون والحسابات</h2><p class="muted">سجل حسابات Neon Auth. تُخفى عناوين البريد جزئيًا، وهذه المرحلة للعرض والبحث فقط دون حظر أو حذف حسابات.</p></div><button class="btn" id="refreshUsers" type="button">تحديث</button></div><div class="field"><label for="userSearch">البحث بالاسم أو البريد</label><input id="userSearch" maxlength="120" placeholder="اكتب جزءًا من الاسم أو البريد ثم اضغط Enter"></div><div id="usersList" class="projects"><p class="muted">جارٍ تحميل المستخدمين…</p></div></div>
 <div class="panel" id="inquiriesPanel"><h2>المحادثات والاستفسارات</h2><div id="domainInquiries" class="projects"><p class="muted">جارٍ التحميل…</p></div><div id="adminConversationThread" class="projects"></div></div>
+<section class="panel" id="settingsPanel">
+  <h2>إعدادات الإدارة</h2>
+  <p class="muted">إعدادات تشغيل وأمان لوحة ZOZ. لا يتم عرض الأسرار أو مفاتيح الاتصال هنا.</p>
+  <div class="stats">
+    <div class="stat"><b>المالك فقط</b><small>الدخول محمي بتحقق الخادم</small></div>
+    <div class="stat"><b>Neon Auth</b><small>إدارة تسجيل الدخول والجلسات</small></div>
+    <div class="stat"><b>Cloudflare</b><small>استضافة واجهة وخدمات ZOZ</small></div>
+  </div>
+  <div class="field"><label>حالة جلسة الإدارة</label><input value="يتم التحقق منها عند فتح لوحة الإدارة" readonly></div>
+  <div class="field"><label>حماية بيانات المستخدمين</label><input value="عناوين البريد مخفية جزئيًا في قائمة المستخدمين" readonly></div>
+  <div class="row"><button class="btn" id="settingsReload" type="button">إعادة تحميل بيانات الإدارة</button><button class="btn" id="settingsLogout" type="button">تسجيل الخروج</button></div>
+  <p class="small" id="settingsStatus">هذه الصفحة لا تعرض مفاتيح API أو كلمات المرور أو DATABASE_URL.</p>
+</section>
 </div></div>
 </main>
 </div>
@@ -126,6 +139,13 @@ async function loadUsers(){
   }catch(error){root.textContent=error.message||"تعذر تحميل الحسابات."}
 }
 $("refreshUsers").onclick=loadUsers;
+$("settingsReload").onclick=async()=>{
+  const status=$("settingsStatus");status.textContent="جارٍ تحديث بيانات الإدارة…";
+  try{await load();status.textContent="تم تحديث بيانات لوحة الإدارة."}
+  catch(error){status.textContent=error.message||"تعذر تحديث البيانات."}
+};
+$("settingsLogout").onclick=()=>$("logout").click();
+
 $("userSearch").addEventListener("keydown",event=>{if(event.key==="Enter")loadUsers()});
 async function showSession(){
   const sessionResult = await authClient.getSession();
