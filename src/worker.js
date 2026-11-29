@@ -183,6 +183,7 @@ async function api(request, env) {
     const subject=String(body?.subject||"").trim(), message=String(body?.message||"").trim();
     const category=["general","sponsored_ad","account","technical"].includes(body?.category)?body.category:"general";
     const adRequestId=body?.ad_request_id?String(body.ad_request_id):null;
+    if(adRequestId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(adRequestId)) return json({error:"معرّف طلب الإعلان غير صالح."},400);
     if(subject.length<1||subject.length>160||message.length<1||message.length>4000) return json({error:"اكتب عنوانًا ورسالة صحيحة."},400);
     if(adRequestId){
       const [ownedAd]=await sql`SELECT id FROM public.ad_requests WHERE id=${adRequestId}::uuid AND lower(user_email)=lower(${identity.email})`;
@@ -291,7 +292,7 @@ async function api(request, env) {
       inquiry_id: row.inquiry_id,
       listing_id: row.listing_id,
       domain_name: row.domain_name,
-      participant_role: row.buyer_email === identity.email ? "buyer" : row.seller_email === identity.email ? "seller" : "admin",
+      participant_role: row.buyer_email.toLowerCase() === identity.email.toLowerCase() ? "buyer" : row.seller_email.toLowerCase() === identity.email.toLowerCase() ? "seller" : "admin",
       created_at: row.created_at
     }));
     return json({ conversations });
@@ -305,7 +306,7 @@ async function api(request, env) {
     const [opening] = await sql`SELECT buyer_email AS sender_email, buyer_name AS sender_name, (SELECT seller_email FROM public.domain_listings WHERE id=listing_id) AS recipient_email, message, created_at FROM public.domain_inquiries WHERE id=${inquiryId}::uuid`;
     const safeMessages = [{ ...opening, id: "opening" }, ...replies].map(message => ({
       id: message.id,
-      sender: message.sender_email === identity.email ? "me" : "other",
+      sender: message.sender_email.toLowerCase() === identity.email.toLowerCase() ? "me" : "other",
       message: message.message,
       created_at: message.created_at
     }));
@@ -319,7 +320,7 @@ async function api(request, env) {
     if (!message || message.length > 4000) return json({ error: "اكتب رسالة من 1 إلى 4000 حرف." }, 400);
     const [thread] = await sql`SELECT i.buyer_email, l.seller_email FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id WHERE i.id=${inquiryId}::uuid`;
     if (!thread || (!owner && (thread.buyer_email.toLowerCase() === thread.seller_email.toLowerCase() || (thread.buyer_email.toLowerCase() !== identity.email.toLowerCase() && thread.seller_email.toLowerCase() !== identity.email.toLowerCase())))) return json({ error: "المحادثة غير متاحة." }, 404);
-    const recipient = identity.email === thread.buyer_email ? thread.seller_email : thread.buyer_email;
+    const recipient = identity.email.toLowerCase() === thread.buyer_email.toLowerCase() ? thread.seller_email : thread.buyer_email;
     const [saved] = await sql`INSERT INTO public.domain_messages (inquiry_id, sender_email, sender_name, recipient_email, message) VALUES (${inquiryId}::uuid, ${identity.email}, ${identity.name}, ${recipient}, ${message}) RETURNING id, sender_email, sender_name, recipient_email, message, created_at`;
     return json({ message: { id: saved.id, message: saved.message, created_at: saved.created_at } }, 201);
   }
