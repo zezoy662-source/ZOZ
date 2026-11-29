@@ -319,11 +319,59 @@ async function api(request, env) {
       (SELECT count(*)::int FROM public.domain_listings l WHERE lower(l.seller_email)=lower(u.email)) AS listings_count,
       (SELECT count(*)::int FROM public.domain_inquiries i WHERE lower(i.buyer_email)=lower(u.email)) AS inquiries_count
       FROM neon_auth."user" u
-      WHERE (${term}='' OR u.name ILIKE ${pattern} OR u.email ILIKE ${pattern})
+      WHERE lower(u.email)<>lower(${env.ZOZ_OWNER_EMAIL || ""})
+        AND (${term}='' OR u.name ILIKE ${pattern} OR u.email ILIKE ${pattern})
       ORDER BY u."createdAt" DESC LIMIT 200`;
     return json({ users: rows, read_only: true });
   }
 
+  if (request.method === "POST" && /^\/api\/admin\/users\/[^/]+\/message$/.test(url.pathname)) {
+    const userId=parts[3], body=await request.json().catch(()=>null);
+    const subject=String(body?.subject||"رسالة من إدارة ZOZ").trim().slice(0,160);
+    const message=String(body?.message||"").trim();
+    if(!message||message.length>4000) return json({error:"اكتب رسالة من 1 إلى 4000 حرف."},400);
+    const [target]=await sql`SELECT id,email,name FROM neon_auth."user" WHERE id=${userId}::uuid`;
+    if(!target||isOwnerEmail(target.email,env)) return json({error:"الحساب غير متاح للمراسلة."},404);
+    const [thread]=await sql`INSERT INTO public.support_conversations(user_email,subject,category) VALUES (${target.email},${subject},"account") RETURNING id`;
+    await sql`INSERT INTO public.support_messages(conversation_id,sender_email,sender_name,message) VALUES (${thread.id},${owner.email},"إدارة ZOZ",${message})`;
+    return json({conversation:{id:thread.id}},201);
+  }
+  if (request.method === "DELETE" && /^\/api\/admin\/users\/[^/]+$/.test(url.pathname)) {
+    const userId=parts[3];
+    const [target]=await sql`SELECT id,email,role FROM neon_auth."user" WHERE id=${userId}::uuid`;
+    if(!target) return json({error:"الحساب غير موجود."},404);
+    if(isOwnerEmail(target.email,env)||target.role==="admin") return json({error:"لا يمكن حذف حساب المالك أو حساب إداري."},403);
+    const result=await sql`WITH target AS MATERIALIZED (
+        SELECT id,email,'deleted+'||id::text||'@deleted.invalid' AS anon_email FROM neon_auth."user" WHERE id=${userId}::uuid
+      ), listings AS (
+        UPDATE public.domain_listings l SET seller_email=t.anon_email,seller_name='حساب محذوف',status='rejected',updated_at=now()
+        FROM target t WHERE lower(l.seller_email)=lower(t.email) RETURNING l.id
+      ), inquiries AS (
+        UPDATE public.domain_inquiries i SET buyer_email=t.anon_email,buyer_name='حساب محذوف'
+        FROM target t WHERE lower(i.buyer_email)=lower(t.email) RETURNING i.id
+      ), messages AS (
+        UPDATE public.domain_messages m SET
+          sender_email=CASE WHEN lower(m.sender_email)=lower(t.email) THEN t.anon_email ELSE m.sender_email END,
+          sender_name=CASE WHEN lower(m.sender_email)=lower(t.email) THEN 'حساب محذوف' ELSE m.sender_name END,
+          recipient_email=CASE WHEN lower(m.recipient_email)=lower(t.email) THEN t.anon_email ELSE m.recipient_email END
+        FROM target t WHERE lower(m.sender_email)=lower(t.email) OR lower(m.recipient_email)=lower(t.email) RETURNING m.id
+      ), ads AS (
+        UPDATE public.ad_requests a SET user_email=t.anon_email,status='cancelled',updated_at=now()
+        FROM target t WHERE lower(a.user_email)=lower(t.email) RETURNING a.id
+      ), support AS (
+        UPDATE public.support_conversations s SET user_email=t.anon_email,status='closed',updated_at=now()
+        FROM target t WHERE lower(s.user_email)=lower(t.email) RETURNING s.id
+      ), support_messages AS (
+        UPDATE public.support_messages m SET sender_email=t.anon_email,sender_name='حساب محذوف'
+        FROM target t WHERE lower(m.sender_email)=lower(t.email) RETURNING m.id
+      ), deleted AS (
+        DELETE FROM neon_auth."user" u USING target t WHERE u.id=t.id RETURNING u.id
+      )
+      SELECT id::text FROM deleted`;
+    if(!result.length) return json({error:"تعذر حذف الحساب."},500);
+    await sql`INSERT INTO public.admin_audit_log(actor_email,action,entity_type,entity_id,details) VALUES (${owner.email},'delete','user',${userId},'{"personal_data_anonymized":true}'::jsonb)`;
+    return json({success:true,personal_data_anonymized:true});
+  }
   if (request.method === "PATCH" && /^\/api\/admin\/users\/[^/]+$/.test(url.pathname)) {
     const userId=parts[3], body=await request.json().catch(()=>null);
     const action=body?.action;
