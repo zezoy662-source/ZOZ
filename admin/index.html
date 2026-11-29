@@ -29,17 +29,25 @@
 <div class="panel" id="usersPanel"><div class="row" style="justify-content:space-between"><div><h2>المستخدمون والحسابات</h2><p class="muted">سجل حسابات Neon Auth. تُخفى عناوين البريد جزئيًا، وهذه المرحلة للعرض والبحث فقط دون حظر أو حذف حسابات.</p></div><button class="btn" id="refreshUsers" type="button">تحديث</button></div><div class="field"><label for="userSearch">البحث بالاسم أو البريد</label><input id="userSearch" maxlength="120" placeholder="اكتب جزءًا من الاسم أو البريد ثم اضغط Enter"></div><div id="usersList" class="projects"><p class="muted">جارٍ تحميل المستخدمين…</p></div></div>
 <div class="panel" id="inquiriesPanel"><h2>المحادثات والاستفسارات</h2><div id="domainInquiries" class="projects"><p class="muted">جارٍ التحميل…</p></div><div id="adminConversationThread" class="projects"></div></div>
 <section class="panel" id="settingsPanel">
-  <h2>إعدادات الإدارة</h2>
-  <p class="muted">إعدادات تشغيل وأمان لوحة ZOZ. لا يتم عرض الأسرار أو مفاتيح الاتصال هنا.</p>
+  <h2>إعدادات المتجر</h2>
+  <p class="muted">غيّر بيانات المتجر ورسالة الإعلان وحالة السوق. يتم حفظ التغييرات في قاعدة بيانات ZOZ.</p>
+  <form id="storeSettingsForm">
+    <div class="field"><label for="storeName">اسم المتجر</label><input id="storeName" maxlength="80" required></div>
+    <div class="field"><label for="storeTagline">الوصف المختصر</label><input id="storeTagline" maxlength="180"></div>
+    <div class="field"><label for="storeSupportEmail">بريد الدعم العام (اختياري)</label><input id="storeSupportEmail" type="email" maxlength="254" placeholder="support@example.com"></div>
+    <div class="field"><label for="storeAnnouncement">إعلان يظهر لزوار المتجر</label><textarea id="storeAnnouncement" maxlength="500" rows="3" placeholder="اتركه فارغًا لإخفاء الإعلان"></textarea></div>
+    <label class="row" style="gap:10px;align-items:center"><input id="storeMarketplaceEnabled" type="checkbox" style="width:auto"> السوق يعمل ويستقبل العروض والاستفسارات</label>
+    <div class="row"><button class="btn primary" id="saveStoreSettings" type="submit">حفظ إعدادات المتجر</button><button class="btn" id="reloadStoreSettings" type="button">إعادة تحميل</button></div>
+    <p class="small" id="storeSettingsStatus" role="status"></p>
+  </form>
+  <hr style="border-color:var(--line);margin:24px 0">
+  <h3>الأمان والتشغيل</h3>
   <div class="stats">
     <div class="stat"><b>المالك فقط</b><small>الدخول محمي بتحقق الخادم</small></div>
     <div class="stat"><b>Neon Auth</b><small>إدارة تسجيل الدخول والجلسات</small></div>
     <div class="stat"><b>Cloudflare</b><small>استضافة واجهة وخدمات ZOZ</small></div>
   </div>
-  <div class="field"><label>حالة جلسة الإدارة</label><input value="يتم التحقق منها عند فتح لوحة الإدارة" readonly></div>
-  <div class="field"><label>حماية بيانات المستخدمين</label><input value="عناوين البريد مخفية جزئيًا في قائمة المستخدمين" readonly></div>
-  <div class="row"><button class="btn" id="settingsReload" type="button">إعادة تحميل بيانات الإدارة</button><button class="btn" id="settingsLogout" type="button">تسجيل الخروج</button></div>
-  <p class="small" id="settingsStatus">هذه الصفحة لا تعرض مفاتيح API أو كلمات المرور أو DATABASE_URL.</p>
+  <p class="small">لا يتم عرض مفاتيح API أو كلمات المرور أو DATABASE_URL في لوحة الإدارة.</p>
 </section>
 </div></div>
 </main>
@@ -77,8 +85,29 @@ function render(){
     actions.append(edit,del);el.append(info,actions);$("projects").append(el);
   }
 }
+async function loadStoreSettings(){
+  const result=await api("admin/store-settings");
+  const v=result.store||{};
+  $("storeName").value=v.store_name||"ZOZ";
+  $("storeTagline").value=v.tagline||"";
+  $("storeSupportEmail").value=v.support_email||"";
+  $("storeAnnouncement").value=v.announcement||"";
+  $("storeMarketplaceEnabled").checked=v.marketplace_enabled!==false;
+  $("storeSettingsStatus").textContent="آخر حفظ: "+(v.updated_at?new Date(v.updated_at).toLocaleString("ar-EG"):"—");
+}
+$("storeSettingsForm").onsubmit=async e=>{
+  e.preventDefault();
+  const button=$("saveStoreSettings");button.disabled=true;
+  $("storeSettingsStatus").textContent="جارٍ حفظ الإعدادات…";
+  const body={store_name:$("storeName").value,tagline:$("storeTagline").value,support_email:$("storeSupportEmail").value,announcement:$("storeAnnouncement").value,marketplace_enabled:$("storeMarketplaceEnabled").checked};
+  try{const result=await api("admin/store-settings",{method:"PATCH",body:JSON.stringify(body)});$("storeSettingsStatus").textContent="تم حفظ الإعدادات بنجاح · "+new Date(result.store.updated_at).toLocaleString("ar-EG");}
+  catch(error){$("storeSettingsStatus").textContent=error.message;}
+  finally{button.disabled=false;}
+};
+$("reloadStoreSettings").onclick=()=>loadStoreSettings().catch(e=>$("storeSettingsStatus").textContent=e.message);
 async function load(){
   const overview=await api("admin/overview");
+  await loadStoreSettings();
   $("totalUsers").textContent=overview.stats.users;
   $("pendingListings").textContent=overview.stats.pending_listings;
   $("activeListings").textContent=overview.stats.active_listings;
