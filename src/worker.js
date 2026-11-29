@@ -168,8 +168,8 @@ async function api(request, env) {
 
     const term = (url.searchParams.get("q") || "").trim().slice(0, 80);
     const rows = term
-      ? await sql`SELECT id, domain_name, description, asking_price, currency, category, featured, created_at FROM public.domain_listings WHERE status='active' AND (domain_name ILIKE ${"%" + term + "%"} OR description ILIKE ${"%" + term + "%"}) ORDER BY featured DESC, created_at DESC LIMIT 60`
-      : await sql`SELECT id, domain_name, description, asking_price, currency, category, featured, created_at FROM public.domain_listings WHERE status='active' ORDER BY featured DESC, created_at DESC LIMIT 60`;
+      ? await sql`SELECT l.id, l.domain_name, l.description, l.asking_price, l.currency, l.category, l.featured, l.created_at FROM public.domain_listings l WHERE l.status='active' AND EXISTS (SELECT 1 FROM public.ad_requests a WHERE a.listing_id=l.id AND a.status='approved' AND a.payment_status='confirmed' AND a.ends_at>now()) AND (l.domain_name ILIKE ${"%" + term + "%"} OR l.description ILIKE ${"%" + term + "%"}) ORDER BY l.featured DESC, l.created_at DESC LIMIT 60`
+      : await sql`SELECT l.id, l.domain_name, l.description, l.asking_price, l.currency, l.category, l.featured, l.created_at FROM public.domain_listings l WHERE l.status='active' AND EXISTS (SELECT 1 FROM public.ad_requests a WHERE a.listing_id=l.id AND a.status='approved' AND a.payment_status='confirmed' AND a.ends_at>now()) ORDER BY l.featured DESC, l.created_at DESC LIMIT 60`;
     return json({ listings: rows });
   }
 
