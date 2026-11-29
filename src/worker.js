@@ -201,6 +201,41 @@ async function api(request, env) {
 
   if (!owner) return json({ error: "Unauthorized" }, 401);
 
+  if (request.method === "GET" && url.pathname === "/api/admin/overview") {
+    const [users, pending, active, inquiries] = await Promise.all([
+      sql`SELECT count(*)::int AS count FROM neon_auth."user"`,
+      sql`SELECT count(*)::int AS count FROM public.domain_listings WHERE status='pending'`,
+      sql`SELECT count(*)::int AS count FROM public.domain_listings WHERE status='active'`,
+      sql`SELECT count(*)::int AS count FROM public.domain_inquiries`
+    ]);
+    return json({ stats: {
+      users: users[0]?.count || 0,
+      pending_listings: pending[0]?.count || 0,
+      active_listings: active[0]?.count || 0,
+      inquiries: inquiries[0]?.count || 0
+    }});
+  }
+  if (request.method === "GET" && url.pathname === "/api/admin/users") {
+    const term = (url.searchParams.get("q") || "").trim().slice(0, 120);
+    const pattern = "%" + term + "%";
+    const rows = await sql`SELECT
+      u.id::text AS id,
+      u.name,
+      CASE WHEN position('@' in u.email)>1
+        THEN left(u.email,1)||'•••'||substring(u.email from position('@' in u.email))
+        ELSE '•••' END AS email_masked,
+      u."emailVerified" AS email_verified,
+      COALESCE(u.banned,false) AS banned,
+      u.role,
+      u."createdAt" AS created_at,
+      (SELECT count(*)::int FROM public.domain_listings l WHERE lower(l.seller_email)=lower(u.email)) AS listings_count,
+      (SELECT count(*)::int FROM public.domain_inquiries i WHERE lower(i.buyer_email)=lower(u.email)) AS inquiries_count
+      FROM neon_auth."user" u
+      WHERE (${term}='' OR u.name ILIKE ${pattern} OR u.email ILIKE ${pattern})
+      ORDER BY u."createdAt" DESC LIMIT 200`;
+    return json({ users: rows, read_only: true });
+  }
+
   // Owner moderation for the domain marketplace.
   if (request.method === "GET" && url.pathname === "/api/marketplace/admin/listings") {
     const rows = await sql`SELECT id, domain_name, description, asking_price, currency, status, created_at FROM public.domain_listings ORDER BY created_at DESC LIMIT 200`;
