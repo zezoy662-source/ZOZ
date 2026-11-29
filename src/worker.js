@@ -6,19 +6,16 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
   headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
 });
 
-async function getOwnerSession(request, env) {
+async function getSessionUser(request, env) {
   const cookie = request.headers.get("cookie");
   if (!cookie || !env.NEON_AUTH_URL) return null;
   const sessionUrl = new URL("get-session", env.NEON_AUTH_URL.endsWith("/") ? env.NEON_AUTH_URL : env.NEON_AUTH_URL + "/");
-  const response = await fetch(sessionUrl, {
-    headers: { cookie, accept: "application/json" },
-    redirect: "manual"
-  });
+  const response = await fetch(sessionUrl, { headers: { cookie, accept: "application/json" }, redirect: "manual" });
   if (!response.ok) return null;
   const session = await response.json().catch(() => null);
   const email = session?.user?.email?.toLowerCase();
-  if (!email || email !== OWNER_EMAIL) return null;
-  return { email };
+  if (!email) return null;
+  return { email, name: session?.user?.name || session?.user?.displayName || "" };
 }
 
 function validProject(body) {
@@ -61,13 +58,75 @@ async function proxyAuth(request, env) {
 
 async function api(request, env) {
   if (!env.DATABASE_URL || !env.NEON_AUTH_URL) return json({ error: "Server is not configured." }, 503);
-  const owner = await getOwnerSession(request, env);
-  if (!owner) return json({ error: "Unauthorized" }, 401);
-
   const sql = neon(env.DATABASE_URL);
   const url = new URL(request.url);
   const parts = url.pathname.split("/").filter(Boolean);
-  const id = parts[2];
+  const identity = await getSessionUser(request, env);
+  const owner = identity?.email === OWNER_EMAIL ? identity : null;
+  const id = parts[3];
+
+  // Public marketplace catalogue: only approved listings are visible.
+  if (request.method === "GET" && url.pathname === "/api/marketplace/listings") {
+    const term = (url.searchParams.get("q") || "").trim().slice(0, 80);
+    const rows = term
+      ? await sql`SELECT id, domain_name, description, asking_price, currency, category, seller_name, featured, created_at FROM public.domain_listings WHERE status='active' AND (domain_name ILIKE ${"%" + term + "%"} OR description ILIKE ${"%" + term + "%"}) ORDER BY featured DESC, created_at DESC LIMIT 60`
+      : await sql`SELECT id, domain_name, description, asking_price, currency, category, seller_name, featured, created_at FROM public.domain_listings WHERE status='active' ORDER BY featured DESC, created_at DESC LIMIT 60`;
+    return json({ listings: rows });
+  }
+
+  // Authenticated sellers submit listings for manual approval.
+  if (request.method === "POST" && url.pathname === "/api/marketplace/listings") {
+    if (!identity) return json({ error: "سجّل الدخول أولاً لإضافة دومين." }, 401);
+    const body = await request.json().catch(() => null);
+    const domain = String(body?.domain_name || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+    const validDomain = domain.length <= 253 && /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
+    const price = body?.asking_price === "" || body?.asking_price == null ? null : Number(body.asking_price);
+    if (!validDomain || String(body?.description || "").length > 1500 || (price !== null && (!Number.isFinite(price) || price < 0)) || !["USD","EGP"].includes(body?.currency || "USD")) {
+      return json({ error: "راجع اسم الدومين والوصف والسعر." }, 400);
+    }
+    try {
+      const [listing] = await sql`INSERT INTO public.domain_listings (domain_name, normalized_domain, description, asking_price, currency, category, seller_email, seller_name, status)
+        VALUES (${domain}, ${domain}, ${String(body.description || "").trim()}, ${price}, ${body.currency || "USD"}, ${String(body.category || "brand").slice(0,40)}, ${identity.email}, ${identity.name}, 'pending')
+        RETURNING id, domain_name, status, created_at`;
+      return json({ listing, message: "تم استلام العرض وسيظهر بعد مراجعته." }, 201);
+    } catch (error) {
+      if (String(error?.message || "").includes("domain_listings_normalized_domain_key")) return json({ error: "هذا الدومين مُدرج بالفعل." }, 409);
+      throw error;
+    }
+  }
+
+  // Authenticated buyers send an enquiry; no payment is collected by ZOZ.
+  if (request.method === "POST" && /^\/api\/marketplace\/listings\/[^/]+\/inquiries$/.test(url.pathname)) {
+    if (!identity) return json({ error: "سجّل الدخول أولاً لإرسال استفسار." }, 401);
+    const listingId = parts[3];
+    const body = await request.json().catch(() => null);
+    const message = String(body?.message || "").trim();
+    if (!message || message.length > 1200) return json({ error: "اكتب رسالة من 1 إلى 1200 حرف." }, 400);
+    const [listing] = await sql`SELECT id FROM public.domain_listings WHERE id=${listingId}::uuid AND status='active'`;
+    if (!listing) return json({ error: "العرض غير متاح." }, 404);
+    const [inquiry] = await sql`INSERT INTO public.domain_inquiries (listing_id, buyer_email, buyer_name, message) VALUES (${listingId}::uuid, ${identity.email}, ${identity.name}, ${message}) RETURNING id, created_at`;
+    return json({ inquiry, message: "تم إرسال استفسارك." }, 201);
+  }
+
+  if (!owner) return json({ error: "Unauthorized" }, 401);
+
+  // Owner moderation for the domain marketplace.
+  if (request.method === "GET" && url.pathname === "/api/marketplace/admin/listings") {
+    const rows = await sql`SELECT id, domain_name, description, asking_price, currency, seller_email, seller_name, status, created_at FROM public.domain_listings ORDER BY created_at DESC LIMIT 200`;
+    return json({ listings: rows });
+  }
+  if (request.method === "PATCH" && /^\/api\/marketplace\/admin\/listings\/[^/]+$/.test(url.pathname)) {
+    const body = await request.json().catch(() => null);
+    if (!["active","rejected","reserved","sold"].includes(body?.status)) return json({ error: "حالة غير صالحة." }, 400);
+    const [listing] = await sql`UPDATE public.domain_listings SET status=${body.status}, updated_at=now() WHERE id=${id}::uuid RETURNING id, domain_name, status`;
+    if (!listing) return json({ error: "العرض غير موجود." }, 404);
+    await sql`INSERT INTO public.admin_audit_log (actor_email, action, entity_type, entity_id, details) VALUES (${owner.email}, 'moderate', 'domain_listing', ${id}, ${JSON.stringify({domain:listing.domain_name,status:listing.status})}::jsonb)`;
+    return json({ listing });
+  }
+  if (request.method === "GET" && url.pathname === "/api/marketplace/admin/inquiries") {
+    const rows = await sql`SELECT i.id, i.listing_id, l.domain_name, i.buyer_email, i.buyer_name, i.message, i.status, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id ORDER BY i.created_at DESC LIMIT 200`;
+    return json({ inquiries: rows });
+  }
 
   if (request.method === "GET" && parts[1] === "projects" && !id) {
     const rows = await sql`SELECT id, name, description, url, category, status, sort_order, created_at, updated_at FROM public.projects ORDER BY sort_order ASC, created_at DESC`;
