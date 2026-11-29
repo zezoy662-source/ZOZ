@@ -90,6 +90,23 @@ async function api(request, env) {
     return json({ authenticated: Boolean(identity), owner: Boolean(owner) });
   }
 
+  // Private account records: only the signed-in user's own listings and enquiries.
+  if (request.method === "GET" && url.pathname === "/api/account/listings") {
+    if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
+    const rows = await sql`SELECT id, domain_name, asking_price, currency, status, created_at
+      FROM public.domain_listings WHERE seller_email=${identity.email}
+      ORDER BY created_at DESC LIMIT 100`;
+    return json({ listings: rows });
+  }
+  if (request.method === "GET" && url.pathname === "/api/account/inquiries") {
+    if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
+    const rows = await sql`SELECT i.id, i.listing_id, l.domain_name, i.message, i.status, i.created_at
+      FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id
+      WHERE i.buyer_email=${identity.email}
+      ORDER BY i.created_at DESC LIMIT 100`;
+    return json({ inquiries: rows });
+  }
+
   // Public marketplace catalogue: only approved listings are visible.
   if (request.method === "GET" && url.pathname === "/api/marketplace/listings") {
     const term = (url.searchParams.get("q") || "").trim().slice(0, 80);
