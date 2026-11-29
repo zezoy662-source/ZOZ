@@ -204,13 +204,6 @@ async function loadUsers(){
   }catch(error){root.textContent=error.message||"تعذر تحميل الحسابات."}
 }
 $("refreshUsers").onclick=loadUsers;
-$("settingsReload").onclick=async()=>{
-  const status=$("settingsStatus");status.textContent="جارٍ تحديث بيانات الإدارة…";
-  try{await load();status.textContent="تم تحديث بيانات لوحة الإدارة."}
-  catch(error){status.textContent=error.message||"تعذر تحديث البيانات."}
-};
-$("settingsLogout").onclick=()=>$("logout").click();
-
 $("userSearch").addEventListener("keydown",event=>{if(event.key==="Enter")loadUsers()});
 async function showSession(){
   const sessionResult = await authClient.getSession();
