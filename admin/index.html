@@ -266,7 +266,9 @@ async function loadUsers(){
         const toggle=document.createElement("button");toggle.className="btn"+(user.banned?" primary":"");toggle.textContent=user.banned?"إعادة تفعيل":"تعطيل 7 أيام";
         toggle.onclick=async()=>{const action=user.banned?"activate":"suspend";if(!confirm(user.banned?"إعادة تفعيل هذا الحساب؟":"تعطيل هذا الحساب لمدة 7 أيام؟"))return;toggle.disabled=true;try{await api("admin/users/"+user.id,{method:"PATCH",body:JSON.stringify({action})});await loadUsers()}catch(e){alert(e.message);toggle.disabled=false}};
         const ban=document.createElement("button");ban.className="btn danger";ban.textContent="حظر دائم";ban.onclick=async()=>{const reason=prompt("سبب الحظر (سيظهر للمستخدم):","مخالفة شروط الاستخدام");if(reason===null)return;try{await api("admin/users/"+user.id,{method:"PATCH",body:JSON.stringify({action:"ban",reason})});await loadUsers()}catch(e){alert(e.message)}};
-        actions.append(toggle,ban);
+        const contact=document.createElement("button");contact.className="btn";contact.textContent="مراسلة";contact.onclick=async()=>{const subject=prompt("عنوان الرسالة للإشعار داخل حساب المستخدم:","رسالة من إدارة ZOZ");if(subject===null)return;const message=prompt("اكتب الرسالة:");if(!message)return;try{await api("admin/users/"+user.id+"/message",{method:"POST",body:JSON.stringify({subject,message})});alert("تم إرسال الرسالة إلى صندوق تواصل المستخدم.");await loadSupport()}catch(e){alert(e.message)}};
+        const del=document.createElement("button");del.className="btn danger";del.textContent="حذف نهائي";del.onclick=async()=>{if(!confirm("تحذير: سيتم حذف حساب الدخول نهائيًا وإخفاء بياناته الشخصية من سجلات السوق والرسائل. لا يمكن التراجع. هل تريد المتابعة؟"))return;const confirmation=prompt("اكتب DELETE لتأكيد حذف الحساب:");if(confirmation!=="DELETE")return;try{await api("admin/users/"+user.id,{method:"DELETE"});await loadUsers()}catch(e){alert(e.message)}};
+        actions.append(toggle,ban,contact,del);
       }
       row.append(info,actions);root.append(row);
     }
