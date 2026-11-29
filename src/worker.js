@@ -151,7 +151,7 @@ async function api(request, env) {
     if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
     const rows = await sql`SELECT i.id, i.listing_id, l.domain_name, i.message, i.status, i.created_at
       FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id
-      WHERE i.buyer_email=${identity.email}
+      WHERE lower(i.buyer_email)=lower(${identity.email}) AND lower(i.buyer_email)<>lower(l.seller_email)
       ORDER BY i.created_at DESC LIMIT 100`;
     return json({ inquiries: rows });
   }
@@ -223,8 +223,8 @@ async function api(request, env) {
 
     const term = (url.searchParams.get("q") || "").trim().slice(0, 80);
     const rows = term
-      ? await sql`SELECT l.id, l.domain_name, l.description, l.asking_price, l.currency, l.category, l.featured, l.created_at FROM public.domain_listings l WHERE l.status='active' AND EXISTS (SELECT 1 FROM public.ad_requests a WHERE a.listing_id=l.id AND a.status='approved' AND a.payment_status='confirmed' AND a.ends_at>now()) AND (l.domain_name ILIKE ${"%" + term + "%"} OR l.description ILIKE ${"%" + term + "%"}) ORDER BY l.featured DESC, l.created_at DESC LIMIT 60`
-      : await sql`SELECT l.id, l.domain_name, l.description, l.asking_price, l.currency, l.category, l.featured, l.created_at FROM public.domain_listings l WHERE l.status='active' AND EXISTS (SELECT 1 FROM public.ad_requests a WHERE a.listing_id=l.id AND a.status='approved' AND a.payment_status='confirmed' AND a.ends_at>now()) ORDER BY l.featured DESC, l.created_at DESC LIMIT 60`;
+      ? await sql`SELECT l.id, l.domain_name, l.description, l.asking_price, l.currency, l.category, l.featured, l.created_at, (lower(l.seller_email)=lower(${identity?.email || ""})) AS is_owner FROM public.domain_listings l WHERE l.status='active' AND EXISTS (SELECT 1 FROM public.ad_requests a WHERE a.listing_id=l.id AND a.status='approved' AND a.payment_status='confirmed' AND a.ends_at>now()) AND (l.domain_name ILIKE ${"%" + term + "%"} OR l.description ILIKE ${"%" + term + "%"}) ORDER BY l.featured DESC, l.created_at DESC LIMIT 60`
+      : await sql`SELECT l.id, l.domain_name, l.description, l.asking_price, l.currency, l.category, l.featured, l.created_at, (lower(l.seller_email)=lower(${identity?.email || ""})) AS is_owner FROM public.domain_listings l WHERE l.status='active' AND EXISTS (SELECT 1 FROM public.ad_requests a WHERE a.listing_id=l.id AND a.status='approved' AND a.payment_status='confirmed' AND a.ends_at>now()) ORDER BY l.featured DESC, l.created_at DESC LIMIT 60`;
     return json({ listings: rows });
   }
 
@@ -269,8 +269,9 @@ async function api(request, env) {
     const body = await request.json().catch(() => null);
     const message = String(body?.message || "").trim();
     if (!message || message.length > 1200) return json({ error: "اكتب رسالة من 1 إلى 1200 حرف." }, 400);
-    const [listing] = await sql`SELECT id FROM public.domain_listings WHERE id=${listingId}::uuid AND status='active'`;
+    const [listing] = await sql`SELECT id,seller_email FROM public.domain_listings WHERE id=${listingId}::uuid AND status='active'`;
     if (!listing) return json({ error: "العرض غير متاح." }, 404);
+    if (String(listing.seller_email).toLowerCase() === identity.email.toLowerCase()) return json({ error: "لا يمكنك إرسال استفسار على إعلانك. يمكن للمشترين الآخرين التواصل معك." }, 403);
     const [inquiry] = await sql`INSERT INTO public.domain_inquiries (listing_id, buyer_email, buyer_name, message) VALUES (${listingId}::uuid, ${identity.email}, ${identity.name}, ${message}) RETURNING id, created_at`;
     return json({ inquiry, message: "تم إرسال استفسارك." }, 201);
   }
@@ -280,7 +281,7 @@ async function api(request, env) {
     if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
     const rows = owner
       ? await sql`SELECT i.id AS inquiry_id, i.listing_id, l.domain_name, i.buyer_email, i.buyer_name, l.seller_email, l.seller_name, i.message AS opening_message, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id ORDER BY i.created_at DESC LIMIT 200`
-      : await sql`SELECT i.id AS inquiry_id, i.listing_id, l.domain_name, i.buyer_email, i.buyer_name, l.seller_email, l.seller_name, i.message AS opening_message, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id WHERE i.buyer_email=${identity.email} OR l.seller_email=${identity.email} ORDER BY i.created_at DESC LIMIT 100`;
+      : await sql`SELECT i.id AS inquiry_id, i.listing_id, l.domain_name, i.buyer_email, i.buyer_name, l.seller_email, l.seller_name, i.message AS opening_message, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id WHERE (lower(i.buyer_email)=lower(${identity.email}) OR lower(l.seller_email)=lower(${identity.email})) AND lower(i.buyer_email)<>lower(l.seller_email) ORDER BY i.created_at DESC LIMIT 100`;
     const conversations = rows.map(row => ({
       inquiry_id: row.inquiry_id,
       listing_id: row.listing_id,
@@ -294,7 +295,7 @@ async function api(request, env) {
     if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
     const inquiryId = parts[2];
     const [thread] = await sql`SELECT i.id, i.buyer_email, l.seller_email FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id WHERE i.id=${inquiryId}::uuid`;
-    if (!thread || (!owner && thread.buyer_email !== identity.email && thread.seller_email !== identity.email)) return json({ error: "المحادثة غير متاحة." }, 404);
+    if (!thread || (!owner && (thread.buyer_email.toLowerCase() === thread.seller_email.toLowerCase() || (thread.buyer_email.toLowerCase() !== identity.email.toLowerCase() && thread.seller_email.toLowerCase() !== identity.email.toLowerCase())))) return json({ error: "المحادثة غير متاحة." }, 404);
     const replies = await sql`SELECT id, sender_email, sender_name, recipient_email, message, created_at FROM public.domain_messages WHERE inquiry_id=${inquiryId}::uuid ORDER BY created_at ASC`;
     const [opening] = await sql`SELECT buyer_email AS sender_email, buyer_name AS sender_name, (SELECT seller_email FROM public.domain_listings WHERE id=listing_id) AS recipient_email, message, created_at FROM public.domain_inquiries WHERE id=${inquiryId}::uuid`;
     const safeMessages = [{ ...opening, id: "opening" }, ...replies].map(message => ({
@@ -312,7 +313,7 @@ async function api(request, env) {
     const message = String(body?.message || "").trim();
     if (!message || message.length > 4000) return json({ error: "اكتب رسالة من 1 إلى 4000 حرف." }, 400);
     const [thread] = await sql`SELECT i.buyer_email, l.seller_email FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id WHERE i.id=${inquiryId}::uuid`;
-    if (!thread || (!owner && thread.buyer_email !== identity.email && thread.seller_email !== identity.email)) return json({ error: "المحادثة غير متاحة." }, 404);
+    if (!thread || (!owner && (thread.buyer_email.toLowerCase() === thread.seller_email.toLowerCase() || (thread.buyer_email.toLowerCase() !== identity.email.toLowerCase() && thread.seller_email.toLowerCase() !== identity.email.toLowerCase())))) return json({ error: "المحادثة غير متاحة." }, 404);
     const recipient = identity.email === thread.buyer_email ? thread.seller_email : thread.buyer_email;
     const [saved] = await sql`INSERT INTO public.domain_messages (inquiry_id, sender_email, sender_name, recipient_email, message) VALUES (${inquiryId}::uuid, ${identity.email}, ${identity.name}, ${recipient}, ${message}) RETURNING id, sender_email, sender_name, recipient_email, message, created_at`;
     return json({ message: { id: saved.id, message: saved.message, created_at: saved.created_at } }, 201);
