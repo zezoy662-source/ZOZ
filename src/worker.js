@@ -238,35 +238,35 @@ async function api(request, env) {
 
   // Owner moderation for the domain marketplace.
   if (request.method === "GET" && url.pathname === "/api/marketplace/admin/listings") {
-    const rows = await sql\`SELECT id, domain_name, description, asking_price, currency, status, featured, created_at FROM public.domain_listings ORDER BY created_at DESC LIMIT 200\`;
+    const rows = await sql`SELECT id, domain_name, description, asking_price, currency, status, featured, created_at FROM public.domain_listings ORDER BY created_at DESC LIMIT 200`;
     return json({ listings: rows });
   }
   if (request.method === "PATCH" && /^\/api\/marketplace\/admin\/listings\/[^/]+$/.test(url.pathname)) {
     const body = await request.json().catch(() => null);
     if (!["active","rejected","reserved","sold"].includes(body?.status)) return json({ error: "حالة غير صالحة." }, 400);
-    const [listing] = await sql\`UPDATE public.domain_listings SET status=\${body.status}, updated_at=now() WHERE id=\${parts[4]}::uuid RETURNING id, domain_name, status, featured\`;
+    const [listing] = await sql`UPDATE public.domain_listings SET status=${body.status}, updated_at=now() WHERE id=${parts[4]}::uuid RETURNING id, domain_name, status, featured`;
     if (!listing) return json({ error: "العرض غير موجود." }, 404);
-    await sql\`INSERT INTO public.admin_audit_log (actor_email, action, entity_type, entity_id, details) VALUES (\${owner.email}, 'moderate', 'domain_listing', \${parts[4]}, \${JSON.stringify({domain:listing.domain_name,status:listing.status,featured:listing.featured})}::jsonb)\`;
+    await sql`INSERT INTO public.admin_audit_log (actor_email, action, entity_type, entity_id, details) VALUES (${owner.email}, 'moderate', 'domain_listing', ${parts[4]}, ${JSON.stringify({domain:listing.domain_name,status:listing.status,featured:listing.featured})}::jsonb)`;
     return json({ listing });
   }
   if (request.method === "PATCH" && /^\/api\/marketplace\/admin\/listings\/[^/]+\/featured$/.test(url.pathname)) {
     const body = await request.json().catch(() => null);
     if (typeof body?.featured !== "boolean") return json({ error: "قيمة التمييز غير صالحة." }, 400);
-    const [listing] = await sql\`UPDATE public.domain_listings SET featured=\${body.featured}, updated_at=now() WHERE id=\${parts[4]}::uuid RETURNING id, domain_name, status, featured\`;
+    const [listing] = await sql`UPDATE public.domain_listings SET featured=${body.featured}, updated_at=now() WHERE id=${parts[4]}::uuid RETURNING id, domain_name, status, featured`;
     if (!listing) return json({ error: "العرض غير موجود." }, 404);
-    await sql\`INSERT INTO public.admin_audit_log (actor_email, action, entity_type, entity_id, details) VALUES (\${owner.email}, 'feature', 'domain_listing', \${parts[4]}, \${JSON.stringify({domain:listing.domain_name,featured:listing.featured})}::jsonb)\`;
+    await sql`INSERT INTO public.admin_audit_log (actor_email, action, entity_type, entity_id, details) VALUES (${owner.email}, 'feature', 'domain_listing', ${parts[4]}, ${JSON.stringify({domain:listing.domain_name,featured:listing.featured})}::jsonb)`;
     return json({ listing });
   }
   if (request.method === "GET" && url.pathname === "/api/marketplace/admin/inquiries") {
-    const rows = await sql\`SELECT i.id, i.listing_id, l.domain_name, i.message, i.status, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id ORDER BY i.created_at DESC LIMIT 200\`;
+    const rows = await sql`SELECT i.id, i.listing_id, l.domain_name, i.message, i.status, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id ORDER BY i.created_at DESC LIMIT 200`;
     return json({ inquiries: rows });
   }
   if (request.method === "PATCH" && /^\/api\/marketplace\/admin\/inquiries\/[^/]+$/.test(url.pathname)) {
     const body = await request.json().catch(() => null);
     if (!["new","contacted","closed"].includes(body?.status)) return json({ error: "حالة الاستفسار غير صالحة." }, 400);
-    const [inquiry] = await sql\`UPDATE public.domain_inquiries SET status=\${body.status} WHERE id=\${parts[4]}::uuid RETURNING id, status\`;
+    const [inquiry] = await sql`UPDATE public.domain_inquiries SET status=${body.status} WHERE id=${parts[4]}::uuid RETURNING id, status`;
     if (!inquiry) return json({ error: "الاستفسار غير موجود." }, 404);
-    await sql\`INSERT INTO public.admin_audit_log (actor_email, action, entity_type, entity_id, details) VALUES (\${owner.email}, 'moderate', 'domain_inquiry', \${parts[4]}, \${JSON.stringify({status:inquiry.status})}::jsonb)\`;
+    await sql`INSERT INTO public.admin_audit_log (actor_email, action, entity_type, entity_id, details) VALUES (${owner.email}, 'moderate', 'domain_inquiry', ${parts[4]}, ${JSON.stringify({status:inquiry.status})}::jsonb)`;
     return json({ inquiry });
   }
 
