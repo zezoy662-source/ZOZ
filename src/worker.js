@@ -89,8 +89,8 @@ async function api(request, env) {
   if (request.method === "GET" && url.pathname === "/api/marketplace/listings") {
     const term = (url.searchParams.get("q") || "").trim().slice(0, 80);
     const rows = term
-      ? await sql`SELECT id, domain_name, description, asking_price, currency, category, seller_name, featured, created_at FROM public.domain_listings WHERE status='active' AND (domain_name ILIKE ${"%" + term + "%"} OR description ILIKE ${"%" + term + "%"}) ORDER BY featured DESC, created_at DESC LIMIT 60`
-      : await sql`SELECT id, domain_name, description, asking_price, currency, category, seller_name, featured, created_at FROM public.domain_listings WHERE status='active' ORDER BY featured DESC, created_at DESC LIMIT 60`;
+      ? await sql`SELECT id, domain_name, description, asking_price, currency, category, featured, created_at FROM public.domain_listings WHERE status='active' AND (domain_name ILIKE ${"%" + term + "%"} OR description ILIKE ${"%" + term + "%"}) ORDER BY featured DESC, created_at DESC LIMIT 60`
+      : await sql`SELECT id, domain_name, description, asking_price, currency, category, featured, created_at FROM public.domain_listings WHERE status='active' ORDER BY featured DESC, created_at DESC LIMIT 60`;
     return json({ listings: rows });
   }
 
