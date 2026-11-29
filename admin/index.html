@@ -122,6 +122,12 @@ $("google").onclick=async()=>{
   button.disabled=true;
   $("loginError").textContent="جارٍ الاتصال بحساب Google…";
   try {
+    // Clear any currently signed-in buyer session before selecting the owner Google account.
+    const current = await authClient.getSession();
+    if (current?.data?.user) {
+      const signedOut = await authClient.signOut();
+      if (signedOut?.error) throw signedOut.error;
+    }
     const result = await authClient.signIn.social({
       provider: "google",
       callbackURL: location.origin + "/admin/",
