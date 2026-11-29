@@ -382,6 +382,10 @@ async function api(request, env) {
   if (request.method === "PATCH" && /^\/api\/marketplace\/admin\/listings\/[^/]+$/.test(url.pathname)) {
     const body = await request.json().catch(() => null);
     if (!["active","rejected","reserved","sold"].includes(body?.status)) return json({ error: "حالة غير صالحة." }, 400);
+    if (body.status === "active") {
+      const [ad] = await sql`SELECT id FROM public.ad_requests WHERE listing_id=${parts[4]}::uuid AND status='approved' AND payment_status='confirmed' AND (ends_at IS NULL OR ends_at>now())`;
+      if (!ad) return json({error:"لا يمكن نشر الدومين قبل اعتماد الإعلان الممول وتأكيد الدفع."},409);
+    }
     const [listing] = await sql`UPDATE public.domain_listings SET status=${body.status}, updated_at=now() WHERE id=${parts[4]}::uuid RETURNING id, domain_name, status, featured`;
     if (!listing) return json({ error: "العرض غير موجود." }, 404);
     await sql`INSERT INTO public.admin_audit_log (actor_email, action, entity_type, entity_id, details) VALUES (${owner.email}, 'moderate', 'domain_listing', ${parts[4]}, ${JSON.stringify({domain:listing.domain_name,status:listing.status,featured:listing.featured})}::jsonb)`;
