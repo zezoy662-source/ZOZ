@@ -124,6 +124,36 @@ async function api(request, env) {
     return json({ inquiry, message: "تم إرسال استفسارك." }, 201);
   }
 
+  // In-site marketplace conversations. Buyers, sellers, and the owner can access only authorized threads.
+  if (request.method === "GET" && url.pathname === "/api/messages/inquiries") {
+    if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
+    const rows = owner
+      ? await sql`SELECT i.id AS inquiry_id, i.listing_id, l.domain_name, i.buyer_email, i.buyer_name, l.seller_email, l.seller_name, i.message AS opening_message, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id ORDER BY i.created_at DESC LIMIT 200`
+      : await sql`SELECT i.id AS inquiry_id, i.listing_id, l.domain_name, i.buyer_email, i.buyer_name, l.seller_email, l.seller_name, i.message AS opening_message, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id WHERE i.buyer_email=${identity.email} OR l.seller_email=${identity.email} ORDER BY i.created_at DESC LIMIT 100`;
+    return json({ conversations: rows });
+  }
+  if (request.method === "GET" && /^\/api\/messages\/[^/]+$/.test(url.pathname)) {
+    if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
+    const inquiryId = parts[2];
+    const [thread] = await sql`SELECT i.id, i.buyer_email, l.seller_email FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id WHERE i.id=${inquiryId}::uuid`;
+    if (!thread || (!owner && thread.buyer_email !== identity.email && thread.seller_email !== identity.email)) return json({ error: "المحادثة غير متاحة." }, 404);
+    const replies = await sql`SELECT id, sender_email, sender_name, recipient_email, message, created_at FROM public.domain_messages WHERE inquiry_id=${inquiryId}::uuid ORDER BY created_at ASC`;
+    const [opening] = await sql`SELECT buyer_email AS sender_email, buyer_name AS sender_name, (SELECT seller_email FROM public.domain_listings WHERE id=listing_id) AS recipient_email, message, created_at FROM public.domain_inquiries WHERE id=${inquiryId}::uuid`;
+    return json({ messages: [{ ...opening, id: "opening" }, ...replies] });
+  }
+  if (request.method === "POST" && /^\/api\/messages\/[^/]+$/.test(url.pathname)) {
+    if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
+    const inquiryId = parts[2];
+    const body = await request.json().catch(() => null);
+    const message = String(body?.message || "").trim();
+    if (!message || message.length > 4000) return json({ error: "اكتب رسالة من 1 إلى 4000 حرف." }, 400);
+    const [thread] = await sql`SELECT i.buyer_email, l.seller_email FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id WHERE i.id=${inquiryId}::uuid`;
+    if (!thread || (!owner && thread.buyer_email !== identity.email && thread.seller_email !== identity.email)) return json({ error: "المحادثة غير متاحة." }, 404);
+    const recipient = identity.email === thread.buyer_email ? thread.seller_email : thread.buyer_email;
+    const [saved] = await sql`INSERT INTO public.domain_messages (inquiry_id, sender_email, sender_name, recipient_email, message) VALUES (${inquiryId}::uuid, ${identity.email}, ${identity.name}, ${recipient}, ${message}) RETURNING id, sender_email, sender_name, recipient_email, message, created_at`;
+    return json({ message: saved }, 201);
+  }
+
   if (!owner) return json({ error: "Unauthorized" }, 401);
 
   // Owner moderation for the domain marketplace.
