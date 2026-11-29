@@ -1,13 +1,9 @@
 import { neon } from "@neondatabase/serverless";
 
-// Compare the owner identity without publishing the owner's email in this public repository.
-const OWNER_EMAIL_SHA256 = "ed917299a0397d295deeb0f30a8ca9b7c231075ccbd2cd41e93a1a8e974ccfd4";
-async function isOwnerEmail(email) {
-  if (!email) return false;
-  const bytes = new TextEncoder().encode(String(email).trim().toLowerCase());
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
-  return hex === OWNER_EMAIL_SHA256;
+// The owner identity is configured as a Cloudflare Secret, never committed to the public repository.
+function isOwnerEmail(email, env) {
+  return Boolean(email && env.ZOZ_OWNER_EMAIL &&
+    String(email).trim().toLowerCase() === String(env.ZOZ_OWNER_EMAIL).trim().toLowerCase());
 }
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status,
@@ -86,7 +82,7 @@ async function api(request, env) {
   const sql = neon(env.DATABASE_URL);
   const parts = url.pathname.split("/").filter(Boolean);
   const identity = await getSessionUser(request, env);
-  const owner = identity && await isOwnerEmail(identity.email) ? identity : null;
+  const owner = identity && isOwnerEmail(identity.email, env) ? identity : null;
   const id = parts[2];
 
   // Public marketplace catalogue: only approved listings are visible.
