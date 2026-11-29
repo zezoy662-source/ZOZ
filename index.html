@@ -90,7 +90,15 @@ async function loadAccountRecords(){
       const card=document.createElement("article");card.className="accountRecord";
       const name=document.createElement("b");name.textContent=x.domain_name;
       const meta=document.createElement("small");meta.textContent=(statusLabel[x.status]||x.status)+" · "+new Date(x.created_at).toLocaleDateString("ar-EG");
-      card.append(name,meta);domainsRoot.append(card);
+      card.append(name,meta);
+      if(!x.ad_request_id){
+        const promote=document.createElement("button");promote.className="btn primary";promote.type="button";promote.textContent="طلب إعلان ممول لهذا الدومين";
+        promote.onclick=async()=>{const days=Number(prompt("مدة الإعلان المطلوبة بالأيام (7 أو 14 أو 30 أو 60 أو 90):","7"));if(![7,14,30,60,90].includes(days)){alert("اختر مدة 7 أو 14 أو 30 أو 60 أو 90 يومًا.");return}try{const result=await request("/api/account/listings/"+x.id+"/ad-request",{method:"POST",body:JSON.stringify({requested_days:days})});alert(result.message);await loadAccountRecords()}catch(err){alert(err.message)}};
+        card.append(promote);
+      }else{
+        const ad=document.createElement("small");ad.textContent="طلب الإعلان الممول: "+(x.ad_status||"تم الاستلام");card.append(ad);
+      }
+      domainsRoot.append(card);
     }
   }catch(e){domainsRoot.textContent=e.message||"تعذر تحميل دوميناتك."}
   try{
