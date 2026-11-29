@@ -101,12 +101,13 @@ async function showSession(){
   const sessionResult = await authClient.getSession();
   if (sessionResult?.error) throw sessionResult.error;
   const user = sessionResult?.data?.user;
-  if(user?.email?.toLowerCase()==="waelmo1012@gmail.com"){
+  const currentEmail = String(user?.email || "").trim().toLowerCase();
+  if(currentEmail === "waelmo1012@gmail.com"){
     $("login").classList.add("hidden");$("dashboard").classList.remove("hidden");$("logout").classList.remove("hidden");$("who").textContent=user.email;
     try{await load()}catch(e){$("projects").textContent=e.message}
   }else{
     $("login").classList.remove("hidden");$("dashboard").classList.add("hidden");$("logout").classList.add("hidden");
-    if(user) $("loginError").textContent="هذا الحساب غير مخوّل لإدارة ZOZ.";
+    if(user) $("loginError").textContent="الحساب الذي أعادته جلسة الدخول هو: " + (user.email || "لا يوجد بريد في بيانات الجلسة") + ". البريد المصرّح به لإدارة ZOZ هو waelmo1012@gmail.com.";
   }
 }
 $("google").onclick=async()=>{
