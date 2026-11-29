@@ -97,10 +97,29 @@ async function api(request, env) {
     return json({ authenticated: Boolean(identity), owner: Boolean(owner) });
   }
 
+  if (request.method === "PATCH" && /^\/api\/account\/listings\/[^/]+$/.test(url.pathname)) {
+    if (!identity) return json({error:"سجّل الدخول أولاً."},401);
+    const listingId=parts[3], body=await request.json().catch(()=>null);
+    const description=String(body?.description??"").trim();
+    const price=body?.asking_price==null||body.asking_price===""?null:Number(body.asking_price);
+    const currency=body?.currency||"EGP", category=body?.category||"other";
+    if(description.length>1500) return json({error:"الوصف يجب ألا يتجاوز 1500 حرف."},400);
+    if(price!==null&&(!Number.isFinite(price)||price<0)) return json({error:"السعر غير صالح."},400);
+    if(!["EGP","USD"].includes(currency)) return json({error:"العملة غير صالحة."},400);
+    if(!["brand","business","technology","other"].includes(category)) return json({error:"التصنيف غير صالح."},400);
+    const [listing]=await sql`SELECT l.id,l.status,a.status AS ad_status,a.payment_status FROM public.domain_listings l
+      LEFT JOIN public.ad_requests a ON a.listing_id=l.id
+      WHERE l.id=${listingId}::uuid AND lower(l.seller_email)=lower(${identity.email})`;
+    if(!listing) return json({error:"الدومين غير موجود ضمن عروض حسابك."},404);
+    const [updated]=await sql`UPDATE public.domain_listings SET description=${description},asking_price=${price},currency=${currency},category=${category},updated_at=now()
+      WHERE id=${listingId}::uuid RETURNING id,domain_name,description,asking_price,currency,category,status,updated_at`;
+    return json({listing:updated,message:"تم تحديث بيانات العرض. حالة الإعلان الممول ومدة الحملة لم تتغير."});
+  }
+
   // Private account records: only the signed-in user's own listings and enquiries.
   if (request.method === "GET" && url.pathname === "/api/account/listings") {
     if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
-    const rows = await sql`SELECT l.id,l.domain_name,l.asking_price,l.currency,l.status,l.created_at,a.id AS ad_request_id,a.status AS ad_status
+    const rows = await sql`SELECT l.id,l.domain_name,l.description,l.asking_price,l.currency,l.category,l.status,l.created_at,a.id AS ad_request_id,a.status AS ad_status,a.payment_status AS ad_payment_status
       FROM public.domain_listings l LEFT JOIN public.ad_requests a ON a.listing_id=l.id
       WHERE lower(l.seller_email)=lower(${identity.email}) ORDER BY l.created_at DESC LIMIT 100`;
     return json({ listings: rows });
