@@ -94,7 +94,7 @@ async function load(){
     const row=document.createElement("article");row.className="project";
     const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name;
     const statusLabels={pending:"بانتظار المراجعة",active:"نشط ومتاح",rejected:"مرفوض",reserved:"محجوز",sold:"تم البيع"};
-    const p=document.createElement("p");p.textContent=(item.asking_price==null?"السعر عند التواصل":item.asking_price+" "+item.currency)+" · "+(statusLabels[item.status]||item.status);
+    const p=document.createElement("p");p.textContent=(item.asking_price==null?"السعر عند التواصل":item.asking_price+" "+item.currency)+" · "+(statusLabels[item.status]||item.status)+" · "+(item.featured?"عرض مميز":"عرض عادي");
     info.append(h,p);const actions=document.createElement("div");actions.className="row";
     const availableActions = item.status==="pending"
       ? [["موافقة","active"],["رفض","rejected"]]
@@ -108,13 +108,49 @@ async function load(){
     for(const [label,status] of availableActions){
       const b=document.createElement("button");b.className="btn";b.textContent=label;b.onclick=async()=>{try{await api("marketplace/admin/listings/"+item.id,{method:"PATCH",body:JSON.stringify({status})});await load()}catch(e){alert(e.message)}};actions.append(b);
     }
+    const featureButton=document.createElement("button");featureButton.className="btn";featureButton.textContent=item.featured?"إزالة من المميزة":"تمييز العرض";
+    featureButton.onclick=async()=>{featureButton.disabled=true;try{await api("marketplace/admin/listings/"+item.id+"/featured",{method:"PATCH",body:JSON.stringify({featured:!item.featured})});await load()}catch(e){alert(e.message);featureButton.disabled=false}};
+    actions.append(featureButton);
     if(!availableActions.length){const done=document.createElement("span");done.className="small";done.textContent="لا توجد إجراءات متاحة";actions.append(done)}
     row.append(info,actions);$("domainListings").append(row);
   }
   if(!(marketplace.listings||[]).length)$("domainListings").innerHTML='<p class="muted">لا توجد عروض دومينات حتى الآن.</p>';
   const inquiries = await api("marketplace/admin/inquiries");
   $("domainInquiries").innerHTML="";
-  for(const item of (inquiries.inquiries||[])){const row=document.createElement("article");row.className="project";const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name;const who=document.createElement("p");who.textContent="استفسار وارد على الدومين";const p=document.createElement("p");p.textContent=item.message+" · "+new Date(item.created_at).toLocaleString("ar-EG");info.append(h,who,p);const actions=document.createElement("div");actions.className="row";const contact=document.createElement("button");contact.className="btn primary";contact.textContent="فتح المحادثة";contact.onclick=async()=>{const thread=$("adminConversationThread");thread.innerHTML="جارٍ تحميل المحادثة…";try{const data=await api("messages/"+item.id);thread.innerHTML="";const box=document.createElement("div");box.className="project";const content=document.createElement("div");content.style.width="100%";const title=document.createElement("h3");title.textContent="محادثة بخصوص "+item.domain_name;content.append(title);for(const m of (data.messages||[])){const p=document.createElement("p");p.textContent=(m.sender==="me"?"أنت":"مشارك")+": "+m.message+" · "+new Date(m.created_at).toLocaleString("ar-EG");content.append(p)}const form=document.createElement("form");form.className="field";const input=document.createElement("textarea");input.placeholder="اكتب ردك للمشتري داخل ZOZ";input.required=true;input.maxLength=4000;const send=document.createElement("button");send.className="btn primary";send.textContent="إرسال الرد";form.append(input,send);form.onsubmit=async e=>{e.preventDefault();send.disabled=true;try{await api("messages/"+item.id,{method:"POST",body:JSON.stringify({message:input.value})});contact.click()}catch(err){alert(err.message)}finally{send.disabled=false}};content.append(form);box.append(content);thread.append(box);thread.scrollIntoView({behavior:"smooth",block:"center"})}catch(err){thread.textContent=err.message}};actions.append(contact);row.append(info,actions);$("domainInquiries").append(row)}
+  const inquiryStatusLabels={new:"جديد",contacted:"تم التواصل",closed:"مغلق"};
+  for(const item of (inquiries.inquiries||[])){
+    const row=document.createElement("article");row.className="project";
+    const info=document.createElement("div");
+    const h=document.createElement("h3");h.textContent=item.domain_name;
+    const who=document.createElement("p");who.textContent="استفسار وارد على الدومين · "+(inquiryStatusLabels[item.status]||item.status);
+    const p=document.createElement("p");p.textContent=item.message+" · "+new Date(item.created_at).toLocaleString("ar-EG");
+    info.append(h,who,p);
+    const actions=document.createElement("div");actions.className="row";
+    const contact=document.createElement("button");contact.className="btn primary";contact.textContent="فتح المحادثة";
+    contact.onclick=async()=>{
+      const thread=$("adminConversationThread");thread.innerHTML="جارٍ تحميل المحادثة…";
+      try{
+        const data=await api("messages/"+item.id);thread.innerHTML="";
+        const box=document.createElement("div");box.className="project";
+        const content=document.createElement("div");content.style.width="100%";
+        const title=document.createElement("h3");title.textContent="محادثة بخصوص "+item.domain_name;content.append(title);
+        for(const m of (data.messages||[])){const p=document.createElement("p");p.textContent=(m.sender==="me"?"أنت":"مشارك")+": "+m.message+" · "+new Date(m.created_at).toLocaleString("ar-EG");content.append(p)}
+        const form=document.createElement("form");form.className="field";
+        const input=document.createElement("textarea");input.placeholder="اكتب ردك للمشتري داخل ZOZ";input.required=true;input.maxLength=4000;
+        const send=document.createElement("button");send.className="btn primary";send.textContent="إرسال الرد";form.append(input,send);
+        form.onsubmit=async e=>{e.preventDefault();send.disabled=true;try{await api("messages/"+item.id,{method:"POST",body:JSON.stringify({message:input.value})});contact.click()}catch(err){alert(err.message)}finally{send.disabled=false}};
+        content.append(form);box.append(content);thread.append(box);thread.scrollIntoView({behavior:"smooth",block:"center"});
+      }catch(err){thread.textContent=err.message}
+    };
+    actions.append(contact);
+    for(const [label,status] of [["تحديد: تم التواصل","contacted"],["إغلاق الاستفسار","closed"],["إعادة فتح","new"]]){
+      if(item.status===status)continue;
+      const b=document.createElement("button");b.className="btn";b.textContent=label;
+      b.onclick=async()=>{b.disabled=true;try{await api("marketplace/admin/inquiries/"+item.id,{method:"PATCH",body:JSON.stringify({status})});await load()}catch(e){alert(e.message);b.disabled=false}};
+      actions.append(b);
+    }
+    row.append(info,actions);$("domainInquiries").append(row);
+  }
   if(!(inquiries.inquiries||[]).length)$("domainInquiries").innerHTML='<p class="muted">لا توجد استفسارات بعد.</p>';
 }
 async function loadUsers(){
