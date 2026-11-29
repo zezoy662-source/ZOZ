@@ -63,7 +63,7 @@ async function api(request, env) {
   const parts = url.pathname.split("/").filter(Boolean);
   const identity = await getSessionUser(request, env);
   const owner = identity?.email === OWNER_EMAIL ? identity : null;
-  const id = parts[3];
+  const id = parts[2];
 
   // Public marketplace catalogue: only approved listings are visible.
   if (request.method === "GET" && url.pathname === "/api/marketplace/listings") {
@@ -118,9 +118,9 @@ async function api(request, env) {
   if (request.method === "PATCH" && /^\/api\/marketplace\/admin\/listings\/[^/]+$/.test(url.pathname)) {
     const body = await request.json().catch(() => null);
     if (!["active","rejected","reserved","sold"].includes(body?.status)) return json({ error: "حالة غير صالحة." }, 400);
-    const [listing] = await sql`UPDATE public.domain_listings SET status=${body.status}, updated_at=now() WHERE id=${id}::uuid RETURNING id, domain_name, status`;
+    const [listing] = await sql`UPDATE public.domain_listings SET status=${body.status}, updated_at=now() WHERE id=${parts[4]}::uuid RETURNING id, domain_name, status`;
     if (!listing) return json({ error: "العرض غير موجود." }, 404);
-    await sql`INSERT INTO public.admin_audit_log (actor_email, action, entity_type, entity_id, details) VALUES (${owner.email}, 'moderate', 'domain_listing', ${id}, ${JSON.stringify({domain:listing.domain_name,status:listing.status})}::jsonb)`;
+    await sql`INSERT INTO public.admin_audit_log (actor_email, action, entity_type, entity_id, details) VALUES (${owner.email}, 'moderate', 'domain_listing', ${parts[4]}, ${JSON.stringify({domain:listing.domain_name,status:listing.status})}::jsonb)`;
     return json({ listing });
   }
   if (request.method === "GET" && url.pathname === "/api/marketplace/admin/inquiries") {
