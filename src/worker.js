@@ -116,6 +116,29 @@ async function api(request, env) {
     return json({listing:updated,message:"تم تحديث بيانات العرض. حالة الإعلان الممول ومدة الحملة لم تتغير."});
   }
 
+  // Account owners may remove an expired sponsored-ad request without deleting the domain listing.
+  if (request.method === "DELETE" && /^\/api\/account\/ad-requests\/[^/]+$/.test(url.pathname)) {
+    if (!identity) return json({error:"سجّل الدخول أولاً."},401);
+    const adId=parts[4];
+    const [ad]=await sql`SELECT id,status,ends_at FROM public.ad_requests WHERE id=${adId}::uuid AND lower(user_email)=lower(${identity.email})`;
+    if(!ad) return json({error:"الإعلان غير موجود ضمن حسابك."},404);
+    const ended=ad.status==="expired" || ad.status==="cancelled" || ad.status==="rejected" || (ad.ends_at && new Date(ad.ends_at).getTime()<=Date.now());
+    if(!ended) return json({error:"يمكن حذف الإعلان بعد انتهاء مدته أو إلغائه من الإدارة فقط."},409);
+    await sql`DELETE FROM public.ad_requests WHERE id=${adId}::uuid AND lower(user_email)=lower(${identity.email})`;
+    return json({success:true,message:"تم حذف سجل الإعلان المنتهي، والدومين ما زال موجودًا في حسابك."});
+  }
+
+  // Hide a user's domain and stop its campaign while preserving inquiries and message history.
+  if (request.method === "DELETE" && /^\/api\/account\/listings\/[^/]+$/.test(url.pathname)) {
+    if (!identity) return json({error:"سجّل الدخول أولاً."},401);
+    const listingId=parts[4];
+    const [listing]=await sql`SELECT id FROM public.domain_listings WHERE id=${listingId}::uuid AND lower(seller_email)=lower(${identity.email})`;
+    if(!listing) return json({error:"الدومين غير موجود ضمن عروض حسابك."},404);
+    await sql`UPDATE public.domain_listings SET status='rejected',featured=false,updated_at=now() WHERE id=${listingId}::uuid AND lower(seller_email)=lower(${identity.email})`;
+    await sql`UPDATE public.ad_requests SET status=CASE WHEN status='expired' THEN status ELSE 'cancelled' END,updated_at=now() WHERE listing_id=${listingId}::uuid AND lower(user_email)=lower(${identity.email})`;
+    return json({success:true,message:"تم إخفاء الدومين وإيقاف الإعلان. احتفظنا بالاستفسارات والمحادثات السابقة."});
+  }
+
   // Private account records: only the signed-in user's own listings and enquiries.
   if (request.method === "GET" && url.pathname === "/api/account/listings") {
     if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
