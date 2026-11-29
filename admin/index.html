@@ -74,7 +74,7 @@ async function load(){
     const row=document.createElement("article");row.className="project";
     const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name;
     const statusLabels={pending:"بانتظار المراجعة",active:"نشط ومتاح",rejected:"مرفوض",reserved:"محجوز",sold:"تم البيع"};
-    const p=document.createElement("p");p.textContent=(item.asking_price==null?"السعر عند التواصل":item.asking_price+" "+item.currency)+" · "+item.seller_email+" · "+(statusLabels[item.status]||item.status);
+    const p=document.createElement("p");p.textContent=(item.asking_price==null?"السعر عند التواصل":item.asking_price+" "+item.currency)+" · "+(statusLabels[item.status]||item.status);
     info.append(h,p);const actions=document.createElement("div");actions.className="row";
     const availableActions = item.status==="pending"
       ? [["موافقة","active"],["رفض","rejected"]]
@@ -94,28 +94,27 @@ async function load(){
   if(!(marketplace.listings||[]).length)$("domainListings").innerHTML='<p class="muted">لا توجد عروض دومينات حتى الآن.</p>';
   const inquiries = await api("marketplace/admin/inquiries");
   $("domainInquiries").innerHTML="";
-  for(const item of (inquiries.inquiries||[])){const row=document.createElement("article");row.className="project";const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name;const who=document.createElement("p");who.textContent="المشتري: "+(item.buyer_name||"الاسم غير متاح")+" · "+item.buyer_email;const p=document.createElement("p");p.textContent=item.message+" · "+new Date(item.created_at).toLocaleString("ar-EG");info.append(h,who,p);const actions=document.createElement("div");actions.className="row";const contact=document.createElement("button");contact.className="btn primary";contact.textContent="فتح المحادثة";contact.onclick=async()=>{const thread=$("adminConversationThread");thread.innerHTML="جارٍ تحميل المحادثة…";try{const data=await api("messages/"+item.id);thread.innerHTML="";const box=document.createElement("div");box.className="project";const content=document.createElement("div");content.style.width="100%";const title=document.createElement("h3");title.textContent="محادثة "+item.domain_name+" — "+item.buyer_email;content.append(title);for(const m of (data.messages||[])){const p=document.createElement("p");p.textContent=(m.sender_name||m.sender_email)+": "+m.message+" · "+new Date(m.created_at).toLocaleString("ar-EG");content.append(p)}const form=document.createElement("form");form.className="field";const input=document.createElement("textarea");input.placeholder="اكتب ردك للمشتري داخل ZOZ";input.required=true;input.maxLength=4000;const send=document.createElement("button");send.className="btn primary";send.textContent="إرسال الرد";form.append(input,send);form.onsubmit=async e=>{e.preventDefault();send.disabled=true;try{await api("messages/"+item.id,{method:"POST",body:JSON.stringify({message:input.value})});contact.click()}catch(err){alert(err.message)}finally{send.disabled=false}};content.append(form);box.append(content);thread.append(box);thread.scrollIntoView({behavior:"smooth",block:"center"})}catch(err){thread.textContent=err.message}};actions.append(contact);row.append(info,actions);$("domainInquiries").append(row)}
+  for(const item of (inquiries.inquiries||[])){const row=document.createElement("article");row.className="project";const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name;const who=document.createElement("p");who.textContent="استفسار وارد على الدومين";const p=document.createElement("p");p.textContent=item.message+" · "+new Date(item.created_at).toLocaleString("ar-EG");info.append(h,who,p);const actions=document.createElement("div");actions.className="row";const contact=document.createElement("button");contact.className="btn primary";contact.textContent="فتح المحادثة";contact.onclick=async()=>{const thread=$("adminConversationThread");thread.innerHTML="جارٍ تحميل المحادثة…";try{const data=await api("messages/"+item.id);thread.innerHTML="";const box=document.createElement("div");box.className="project";const content=document.createElement("div");content.style.width="100%";const title=document.createElement("h3");title.textContent="محادثة بخصوص "+item.domain_name;content.append(title);for(const m of (data.messages||[])){const p=document.createElement("p");p.textContent=(m.sender==="me"?"أنت":"مشارك")+": "+m.message+" · "+new Date(m.created_at).toLocaleString("ar-EG");content.append(p)}const form=document.createElement("form");form.className="field";const input=document.createElement("textarea");input.placeholder="اكتب ردك للمشتري داخل ZOZ";input.required=true;input.maxLength=4000;const send=document.createElement("button");send.className="btn primary";send.textContent="إرسال الرد";form.append(input,send);form.onsubmit=async e=>{e.preventDefault();send.disabled=true;try{await api("messages/"+item.id,{method:"POST",body:JSON.stringify({message:input.value})});contact.click()}catch(err){alert(err.message)}finally{send.disabled=false}};content.append(form);box.append(content);thread.append(box);thread.scrollIntoView({behavior:"smooth",block:"center"})}catch(err){thread.textContent=err.message}};actions.append(contact);row.append(info,actions);$("domainInquiries").append(row)}
   if(!(inquiries.inquiries||[]).length)$("domainInquiries").innerHTML='<p class="muted">لا توجد استفسارات بعد.</p>';
 }
 async function showSession(){
   const sessionResult = await authClient.getSession();
   if (sessionResult?.error) throw sessionResult.error;
   const user = sessionResult?.data?.user;
-  const currentEmail = String(user?.email || "").trim().toLowerCase();
   // The Worker must independently verify the same cookie before any admin UI is shown.
   let serverOwner = false;
   if (user) {
     try {
       const verified = await api("admin/session");
-      serverOwner = verified.authenticated === true && verified.email === "waelmo1012@gmail.com";
+      serverOwner = verified.authenticated === true;
     } catch (_) { serverOwner = false; }
   }
-  if(currentEmail === "waelmo1012@gmail.com" && serverOwner){
-    $("login").classList.add("hidden");$("dashboard").classList.remove("hidden");$("logout").classList.remove("hidden");$("who").textContent=user.email;
+  if(user && serverOwner){
+    $("login").classList.add("hidden");$("dashboard").classList.remove("hidden");$("logout").classList.remove("hidden");$("who").textContent="المالك";
     try{await load()}catch(e){$("projects").textContent=e.message}
   }else{
     $("login").classList.remove("hidden");$("dashboard").classList.add("hidden");$("logout").classList.add("hidden");
-    if(user) $("loginError").textContent="الحساب الحالي غير مخوّل لإدارة ZOZ. تم رفض التحقق من صلاحية المالك على الخادم.";
+    if(user) $("loginError").textContent="هذا الحساب غير مخوّل لدخول لوحة الإدارة.";
   }
 }
 $("google").onclick=async()=>{
