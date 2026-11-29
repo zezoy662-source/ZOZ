@@ -13,7 +13,7 @@
 <div class="wrap">
 <header class="top"><div class="brand"><span>Z</span> ZOZ <small class="muted" style="letter-spacing:0;font-size:12px">ADMIN</small></div><button id="logout" class="btn hidden">تسجيل الخروج</button></header>
 <section id="login" class="panel center"><h1>لوحة إدارة ZOZ</h1><p class="muted">مساحة خاصة بمالك المشروع. سجّل الدخول بحساب Google المعتمد.</p><button id="google" class="btn primary">المتابعة باستخدام Google</button><p id="loginError" class="error"></p><p class="small">الدخول مسموح فقط للحساب المعتمد لدى المالك.</p></section>
-<main id="dashboard" class="hidden"><aside id="adminSide"><h3>ZOZ · الإدارة</h3><a href="#adminHome">الرئيسية</a><a href="#projectsPanel">المشاريع</a><a href="#auditPanel">سجل الإدارة</a><a href="#listingsPanel">عروض الدومينات</a><a href="/messages.html">الرسائل والمحادثات</a></aside><div id="adminContent"><section class="adminHome" id="adminHome"><h1>مركز إدارة ZOZ</h1><p>نظرة سريعة وتنقل مباشر إلى أقسام الإدارة.</p><div class="adminQuick"><a href="#listingsPanel">مراجعة العروض</a><a href="/messages.html">صندوق الرسائل</a><a href="#projectsPanel">إدارة المشاريع</a></div></section>
+<main id="dashboard" class="hidden"><aside id="adminSide"><h3>ZOZ · الإدارة</h3><a href="#adminHome">الرئيسية</a><a href="#projectsPanel">المشاريع</a><a href="#auditPanel">سجل الإدارة</a><a href="#listingsPanel">عروض الدومينات</a><a href="#usersPanel">المستخدمون</a><a href="/messages.html">الرسائل والمحادثات</a></aside><div id="adminContent"><section class="adminHome" id="adminHome"><h1>مركز إدارة ZOZ</h1><p>نظرة سريعة وتنقل مباشر إلى أقسام الإدارة.</p><div class="adminQuick"><a href="#listingsPanel">مراجعة العروض</a><a href="/messages.html">صندوق الرسائل</a><a href="#projectsPanel">إدارة المشاريع</a><a href="#usersPanel">إدارة المستخدمين</a></div><div class="stats" id="overviewStats"><div class="stat"><b id="totalUsers">—</b><small>الحسابات المسجلة</small></div><div class="stat"><b id="pendingListings">—</b><small>عروض تنتظر المراجعة</small></div><div class="stat"><b id="activeListings">—</b><small>دومينات منشورة</small></div><div class="stat"><b id="totalInquiries">—</b><small>استفسارات المشترين</small></div></div></section>
 <div class="panel"><div class="row" style="justify-content:space-between"><div><h1>إدارة المشاريع</h1><p class="muted">إضافة المواقع والمنتجات وتحديث بياناتها.</p></div><span id="who" class="small"></span></div>
 <div class="stats"><div class="stat"><b id="count">0</b><small>إجمالي المشاريع</small></div><div class="stat"><b id="active">0</b><small>مشاريع نشطة</small></div><div class="stat"><b id="paused">0</b><small>متوقفة / مؤرشفة</small></div></div></div>
 <div class="panel"><h2 id="formTitle">إضافة مشروع</h2><form id="projectForm">
@@ -26,6 +26,7 @@
 <div class="panel" id="projectsPanel"><h2>المشاريع الحالية</h2><div id="projects" class="projects"><p class="muted">جارٍ التحميل…</p></div></div>
 <div class="panel" id="auditPanel"><h2>سجل الإدارة</h2><div id="audit" class="projects"><p class="muted">جارٍ التحميل…</p></div></div>
 <div class="panel" id="listingsPanel"><h2>سوق الدومينات — مراجعة العروض</h2><p class="muted">العروض الجديدة لا تظهر للعامة إلا بعد الموافقة عليها.</p><div id="domainListings" class="projects"><p class="muted">جارٍ التحميل…</p></div></div>
+<div class="panel" id="usersPanel"><div class="row" style="justify-content:space-between"><div><h2>المستخدمون والحسابات</h2><p class="muted">سجل حسابات Neon Auth. تُخفى عناوين البريد جزئيًا، وهذه المرحلة للعرض والبحث فقط دون حظر أو حذف حسابات.</p></div><button class="btn" id="refreshUsers" type="button">تحديث</button></div><div class="field"><label for="userSearch">البحث بالاسم أو البريد</label><input id="userSearch" maxlength="120" placeholder="اكتب جزءًا من الاسم أو البريد ثم اضغط Enter"></div><div id="usersList" class="projects"><p class="muted">جارٍ تحميل المستخدمين…</p></div></div>
 <div class="panel" id="inquiriesPanel"><h2>المحادثات والاستفسارات</h2><div id="domainInquiries" class="projects"><p class="muted">جارٍ التحميل…</p></div><div id="adminConversationThread" class="projects"></div></div>
 </div></div>
 </main>
@@ -64,6 +65,12 @@ function render(){
   }
 }
 async function load(){
+  const overview=await api("admin/overview");
+  $("totalUsers").textContent=overview.stats.users;
+  $("pendingListings").textContent=overview.stats.pending_listings;
+  $("activeListings").textContent=overview.stats.active_listings;
+  $("totalInquiries").textContent=overview.stats.inquiries;
+  await loadUsers();
   const data=await api("projects");projects=data.projects||[];render();
   const log=await api("audit");$("audit").innerHTML="";
   for(const e of (log.events||[])){const item=document.createElement("p");item.className="small";item.textContent=new Date(e.created_at).toLocaleString("ar-EG")+" — "+e.action+" — "+(e.details?.name||e.entity_type);$("audit").append(item);}
@@ -97,6 +104,29 @@ async function load(){
   for(const item of (inquiries.inquiries||[])){const row=document.createElement("article");row.className="project";const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name;const who=document.createElement("p");who.textContent="استفسار وارد على الدومين";const p=document.createElement("p");p.textContent=item.message+" · "+new Date(item.created_at).toLocaleString("ar-EG");info.append(h,who,p);const actions=document.createElement("div");actions.className="row";const contact=document.createElement("button");contact.className="btn primary";contact.textContent="فتح المحادثة";contact.onclick=async()=>{const thread=$("adminConversationThread");thread.innerHTML="جارٍ تحميل المحادثة…";try{const data=await api("messages/"+item.id);thread.innerHTML="";const box=document.createElement("div");box.className="project";const content=document.createElement("div");content.style.width="100%";const title=document.createElement("h3");title.textContent="محادثة بخصوص "+item.domain_name;content.append(title);for(const m of (data.messages||[])){const p=document.createElement("p");p.textContent=(m.sender==="me"?"أنت":"مشارك")+": "+m.message+" · "+new Date(m.created_at).toLocaleString("ar-EG");content.append(p)}const form=document.createElement("form");form.className="field";const input=document.createElement("textarea");input.placeholder="اكتب ردك للمشتري داخل ZOZ";input.required=true;input.maxLength=4000;const send=document.createElement("button");send.className="btn primary";send.textContent="إرسال الرد";form.append(input,send);form.onsubmit=async e=>{e.preventDefault();send.disabled=true;try{await api("messages/"+item.id,{method:"POST",body:JSON.stringify({message:input.value})});contact.click()}catch(err){alert(err.message)}finally{send.disabled=false}};content.append(form);box.append(content);thread.append(box);thread.scrollIntoView({behavior:"smooth",block:"center"})}catch(err){thread.textContent=err.message}};actions.append(contact);row.append(info,actions);$("domainInquiries").append(row)}
   if(!(inquiries.inquiries||[]).length)$("domainInquiries").innerHTML='<p class="muted">لا توجد استفسارات بعد.</p>';
 }
+async function loadUsers(){
+  const root=$("usersList");root.textContent="جارٍ تحميل الحسابات…";
+  try{
+    const term=$("userSearch").value.trim();
+    const data=await api("admin/users"+(term?"?q="+encodeURIComponent(term):""));
+    root.innerHTML="";
+    const users=data.users||[];
+    if(!users.length){root.textContent="لا توجد حسابات مطابقة.";return}
+    for(const user of users){
+      const row=document.createElement("article");row.className="project";
+      const info=document.createElement("div");
+      const name=document.createElement("h3");name.textContent=user.name||"بدون اسم";
+      const email=document.createElement("p");email.textContent=user.email_masked;
+      const details=document.createElement("p");
+      details.textContent=(user.email_verified?"بريد مؤكد":"بريد غير مؤكد")+" · "+(user.banned?"محظور":"نشط")+" · "+new Date(user.created_at).toLocaleDateString("ar-EG");
+      const activity=document.createElement("p");
+      activity.textContent="عروض: "+user.listings_count+" · استفسارات: "+user.inquiries_count;
+      info.append(name,email,details,activity);row.append(info);root.append(row);
+    }
+  }catch(error){root.textContent=error.message||"تعذر تحميل الحسابات."}
+}
+$("refreshUsers").onclick=loadUsers;
+$("userSearch").addEventListener("keydown",event=>{if(event.key==="Enter")loadUsers()});
 async function showSession(){
   const sessionResult = await authClient.getSession();
   if (sessionResult?.error) throw sessionResult.error;
