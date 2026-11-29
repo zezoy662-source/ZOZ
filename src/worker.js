@@ -1,6 +1,14 @@
 import { neon } from "@neondatabase/serverless";
 
-const OWNER_EMAIL = "waelmo1012@gmail.com";
+// Compare the owner identity without publishing the owner's email in this public repository.
+const OWNER_EMAIL_SHA256 = "ed917299a0397d295deeb0f30a8ca9b7c231075ccbd2cd41e93a1a8e974ccfd4";
+async function isOwnerEmail(email) {
+  if (!email) return false;
+  const bytes = new TextEncoder().encode(String(email).trim().toLowerCase());
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  return hex === OWNER_EMAIL_SHA256;
+}
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status,
   headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -78,7 +86,7 @@ async function api(request, env) {
   const sql = neon(env.DATABASE_URL);
   const parts = url.pathname.split("/").filter(Boolean);
   const identity = await getSessionUser(request, env);
-  const owner = identity?.email === OWNER_EMAIL ? identity : null;
+  const owner = identity && await isOwnerEmail(identity.email) ? identity : null;
   const id = parts[2];
 
   // Public marketplace catalogue: only approved listings are visible.
@@ -130,7 +138,14 @@ async function api(request, env) {
     const rows = owner
       ? await sql`SELECT i.id AS inquiry_id, i.listing_id, l.domain_name, i.buyer_email, i.buyer_name, l.seller_email, l.seller_name, i.message AS opening_message, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id ORDER BY i.created_at DESC LIMIT 200`
       : await sql`SELECT i.id AS inquiry_id, i.listing_id, l.domain_name, i.buyer_email, i.buyer_name, l.seller_email, l.seller_name, i.message AS opening_message, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id WHERE i.buyer_email=${identity.email} OR l.seller_email=${identity.email} ORDER BY i.created_at DESC LIMIT 100`;
-    return json({ conversations: rows });
+    const conversations = rows.map(row => ({
+      inquiry_id: row.inquiry_id,
+      listing_id: row.listing_id,
+      domain_name: row.domain_name,
+      participant_role: row.buyer_email === identity.email ? "buyer" : row.seller_email === identity.email ? "seller" : "admin",
+      created_at: row.created_at
+    }));
+    return json({ conversations });
   }
   if (request.method === "GET" && /^\/api\/messages\/[^/]+$/.test(url.pathname)) {
     if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
@@ -139,7 +154,13 @@ async function api(request, env) {
     if (!thread || (!owner && thread.buyer_email !== identity.email && thread.seller_email !== identity.email)) return json({ error: "المحادثة غير متاحة." }, 404);
     const replies = await sql`SELECT id, sender_email, sender_name, recipient_email, message, created_at FROM public.domain_messages WHERE inquiry_id=${inquiryId}::uuid ORDER BY created_at ASC`;
     const [opening] = await sql`SELECT buyer_email AS sender_email, buyer_name AS sender_name, (SELECT seller_email FROM public.domain_listings WHERE id=listing_id) AS recipient_email, message, created_at FROM public.domain_inquiries WHERE id=${inquiryId}::uuid`;
-    return json({ messages: [{ ...opening, id: "opening" }, ...replies] });
+    const safeMessages = [{ ...opening, id: "opening" }, ...replies].map(message => ({
+      id: message.id,
+      sender: message.sender_email === identity.email ? "me" : "other",
+      message: message.message,
+      created_at: message.created_at
+    }));
+    return json({ messages: safeMessages });
   }
   if (request.method === "POST" && /^\/api\/messages\/[^/]+$/.test(url.pathname)) {
     if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
@@ -151,20 +172,20 @@ async function api(request, env) {
     if (!thread || (!owner && thread.buyer_email !== identity.email && thread.seller_email !== identity.email)) return json({ error: "المحادثة غير متاحة." }, 404);
     const recipient = identity.email === thread.buyer_email ? thread.seller_email : thread.buyer_email;
     const [saved] = await sql`INSERT INTO public.domain_messages (inquiry_id, sender_email, sender_name, recipient_email, message) VALUES (${inquiryId}::uuid, ${identity.email}, ${identity.name}, ${recipient}, ${message}) RETURNING id, sender_email, sender_name, recipient_email, message, created_at`;
-    return json({ message: saved }, 201);
+    return json({ message: { id: saved.id, message: saved.message, created_at: saved.created_at } }, 201);
   }
 
   // Server-verified owner session gate for the admin UI. Never trust client-side session state.
   if (request.method === "GET" && url.pathname === "/api/admin/session") {
     if (!owner) return json({ error: "غير مصرح بدخول لوحة الإدارة." }, 403);
-    return json({ authenticated: true, email: owner.email });
+    return json({ authenticated: true });
   }
 
   if (!owner) return json({ error: "Unauthorized" }, 401);
 
   // Owner moderation for the domain marketplace.
   if (request.method === "GET" && url.pathname === "/api/marketplace/admin/listings") {
-    const rows = await sql`SELECT id, domain_name, description, asking_price, currency, seller_email, seller_name, status, created_at FROM public.domain_listings ORDER BY created_at DESC LIMIT 200`;
+    const rows = await sql`SELECT id, domain_name, description, asking_price, currency, status, created_at FROM public.domain_listings ORDER BY created_at DESC LIMIT 200`;
     return json({ listings: rows });
   }
   if (request.method === "PATCH" && /^\/api\/marketplace\/admin\/listings\/[^/]+$/.test(url.pathname)) {
@@ -176,7 +197,7 @@ async function api(request, env) {
     return json({ listing });
   }
   if (request.method === "GET" && url.pathname === "/api/marketplace/admin/inquiries") {
-    const rows = await sql`SELECT i.id, i.listing_id, l.domain_name, i.buyer_email, i.buyer_name, i.message, i.status, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id ORDER BY i.created_at DESC LIMIT 200`;
+    const rows = await sql`SELECT i.id, i.listing_id, l.domain_name, i.message, i.status, i.created_at FROM public.domain_inquiries i JOIN public.domain_listings l ON l.id=i.listing_id ORDER BY i.created_at DESC LIMIT 200`;
     return json({ inquiries: rows });
   }
 
@@ -223,7 +244,7 @@ async function api(request, env) {
   }
 
   if (request.method === "GET" && parts[1] === "audit") {
-    const rows = await sql`SELECT id, actor_email, action, entity_type, entity_id, details, created_at FROM public.admin_audit_log ORDER BY created_at DESC LIMIT 100`;
+    const rows = await sql`SELECT id, action, entity_type, entity_id, details, created_at FROM public.admin_audit_log ORDER BY created_at DESC LIMIT 100`;
     return json({ events: rows });
   }
   return json({ error: "Not found." }, 404);
