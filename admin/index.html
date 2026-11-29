@@ -196,16 +196,26 @@ async function loadAdRequests(){
       const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name;
       const p=document.createElement("p");p.textContent="المدة المطلوبة: "+item.requested_days+" يوم · الحالة: "+(labels[item.status]||item.status)+" · الدفع: "+item.payment_status+" · الميزانية المقترحة: "+(item.requested_budget??"غير محددة");
       const user=document.createElement("p");user.textContent="حساب صاحب الطلب: "+item.user_email;info.append(h,p,user);
+      const ended=item.status==="expired"||item.status==="cancelled"||item.status==="rejected"||(item.ends_at&&Date.parse(item.ends_at)<=Date.now());
       const actions=document.createElement("div");actions.className="row";
-      const amount=document.createElement("input");amount.className="field";amount.type="number";amount.min="0";amount.step="0.01";amount.placeholder="السعر بالجنيه";amount.value=item.quoted_amount??"";amount.style.width="130px";
-      const currency=document.createElement("select");currency.className="field";currency.innerHTML='<option value="EGP">EGP</option><option value="USD">USD</option>';currency.value=item.currency||"EGP";currency.style.width="90px";
-      const payment=document.createElement("select");payment.className="field";payment.innerHTML='<option value="unpaid">غير مدفوع</option><option value="reported">المستخدم أبلغ بالدفع</option><option value="confirmed">تم تأكيد الدفع</option><option value="rejected">رفض الدفع</option>';payment.value=item.payment_status;payment.style.width="160px";
-      const status=document.createElement("select");status.className="field";for(const [v,l] of Object.entries(labels)){const o=document.createElement("option");o.value=v;o.textContent=l;status.append(o)}status.value=item.status;status.style.width="160px";
-      const note=document.createElement("input");note.className="field";note.placeholder="ملاحظة للمستخدم";note.maxLength=1000;note.value=item.admin_note||"";note.style.width="180px";
-      const save=document.createElement("button");save.className="btn primary";save.textContent="حفظ القرار";
-      save.onclick=async()=>{save.disabled=true;try{await api("admin/ad-requests/"+item.id,{method:"PATCH",body:JSON.stringify({quoted_amount:amount.value===""?null:Number(amount.value),currency:currency.value,payment_status:payment.value,status:status.value,admin_note:note.value})});await loadAdRequests();await load()}catch(e){alert(e.message);save.disabled=false}};
-      const contact=document.createElement("button");contact.className="btn";contact.textContent="فتح تواصل المستخدم";contact.onclick=()=>openSupportForUser(item.user_email,item.domain_name);
-      actions.append(amount,currency,payment,status,note,save,contact);row.append(info,actions);root.append(row);
+      if(ended){
+        const republish=document.createElement("button");republish.className="btn primary";republish.textContent="إعادة الإعلان بطلب دفع جديد";
+        republish.onclick=async()=>{if(!confirm("سيعاد فتح طلب الإعلان بحالة غير مدفوع. لن يظهر الدومين قبل تحديد السعر وتأكيد الدفع والاعتماد. متابعة؟"))return;republish.disabled=true;try{const r=await api("admin/ad-requests/"+item.id+"/republish",{method:"POST"});alert(r.message);await loadAdRequests();await load()}catch(e){alert(e.message);republish.disabled=false}};
+        const del=document.createElement("button");del.className="btn";del.textContent="حذف الإعلان نهائيًا";
+        del.onclick=async()=>{if(!confirm("حذف سجل الإعلان نهائيًا؟ سيظل الدومين والاستفسارات والمحادثات محفوظة. لا يمكن التراجع."))return;del.disabled=true;try{const r=await api("admin/ad-requests/"+item.id,{method:"DELETE"});alert(r.message);await loadAdRequests()}catch(e){alert(e.message);del.disabled=false}};
+        actions.append(republish,del);
+      }else{
+        const amount=document.createElement("input");amount.className="field";amount.type="number";amount.min="0";amount.step="0.01";amount.placeholder="السعر بالجنيه";amount.value=item.quoted_amount??"";amount.style.width="130px";
+        const currency=document.createElement("select");currency.className="field";currency.innerHTML='<option value="EGP">EGP</option><option value="USD">USD</option>';currency.value=item.currency||"EGP";currency.style.width="90px";
+        const payment=document.createElement("select");payment.className="field";payment.innerHTML='<option value="unpaid">غير مدفوع</option><option value="reported">المستخدم أبلغ بالدفع</option><option value="confirmed">تم تأكيد الدفع</option><option value="rejected">رفض الدفع</option>';payment.value=item.payment_status;payment.style.width="160px";
+        const status=document.createElement("select");status.className="field";for(const [v,l] of Object.entries(labels)){const o=document.createElement("option");o.value=v;o.textContent=l;status.append(o)}status.value=item.status;status.style.width="160px";
+        const note=document.createElement("input");note.className="field";note.placeholder="ملاحظة للمستخدم";note.maxLength=1000;note.value=item.admin_note||"";note.style.width="180px";
+        const save=document.createElement("button");save.className="btn primary";save.textContent="حفظ القرار";
+        save.onclick=async()=>{save.disabled=true;try{await api("admin/ad-requests/"+item.id,{method:"PATCH",body:JSON.stringify({quoted_amount:amount.value===""?null:Number(amount.value),currency:currency.value,payment_status:payment.value,status:status.value,admin_note:note.value})});await loadAdRequests();await load()}catch(e){alert(e.message);save.disabled=false}};
+        const contact=document.createElement("button");contact.className="btn";contact.textContent="فتح تواصل المستخدم";contact.onclick=()=>openSupportForUser(item.user_email,item.domain_name);
+        actions.append(amount,currency,payment,status,note,save,contact);
+      }
+      row.append(info,actions);root.append(row);
     }
     if(!(data.ad_requests||[]).length)root.textContent="لا توجد طلبات إعلانات ممولة بعد.";
   }catch(e){root.textContent=e.message}
