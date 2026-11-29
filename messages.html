@@ -48,7 +48,30 @@ function showInbox(){ $("gate").hidden=true;$("inbox").hidden=false; }
 async function loadConversations(){const data=await api("messages/inquiries");conversations=data.conversations||[];const root=$("conversationList");root.innerHTML="";if(!conversations.length){root.innerHTML='<div class="empty">لا توجد محادثات حتى الآن.</div>';return}for(const item of conversations){const b=document.createElement("button");b.type="button";b.className="conversation"+(item.inquiry_id===activeId?" active":"");const name=document.createElement("b");name.textContent=item.domain_name;const role=document.createElement("small");role.textContent=item.participant_role==="buyer"?"استفسار أرسلته":item.participant_role==="seller"?"استفسار على دومينك":"محادثة ضمن إدارة المنصة";b.append(name,role);b.onclick=()=>openConversation(item);root.append(b)}}
 async function openConversation(item){activeId=item.inquiry_id;$("threadTitle").textContent=item.domain_name;$("threadSubtitle").textContent=item.participant_role==="buyer"?"استفسارك مع البائع":item.participant_role==="seller"?"محادثة مع أحد المهتمين بدومينك":"محادثة من صندوق إدارة المنصة";$("threadBody").innerHTML='<div class="empty">جارٍ تحميل الرسائل…</div>';$("replyForm").hidden=true;$("threadStatus").textContent="";await loadConversations();try{const data=await api("messages/"+encodeURIComponent(activeId));const body=$("threadBody");body.innerHTML="";for(const m of data.messages||[]){const bubble=document.createElement("div");bubble.className="bubble"+(m.sender==="me"?" mine":"");const text=document.createElement("div");text.textContent=m.message;const date=document.createElement("small");date.textContent=new Date(m.created_at).toLocaleString("ar-EG");bubble.append(text,date);body.append(bubble)}if(!data.messages?.length)body.innerHTML='<div class="empty">لا توجد رسائل في هذه المحادثة.</div>';body.dataset.signature=(data.messages||[]).map(m=>m.id+":"+m.created_at).join("|");body.scrollTop=body.scrollHeight;$("replyForm").hidden=false}catch(e){$("threadBody").textContent=e.message}}
 async function refreshLiveData(){if(document.visibilityState!=="visible")return;try{await loadConversations();if(!activeId)return;const data=await api("messages/"+encodeURIComponent(activeId));const messages=data.messages||[];const signature=messages.map(m=>m.id+":"+m.created_at).join("|");const body=$("threadBody");if(body.dataset.signature===signature)return;const wasNearBottom=body.scrollHeight-body.scrollTop-body.clientHeight<100;body.innerHTML="";for(const m of messages){const bubble=document.createElement("div");bubble.className="bubble"+(m.sender==="me"?" mine":"");const text=document.createElement("div");text.textContent=m.message;const date=document.createElement("small");date.textContent=new Date(m.created_at).toLocaleString("ar-EG");bubble.append(text,date);body.append(bubble)}if(!messages.length)body.innerHTML='<div class="empty">لا توجد رسائل في هذه المحادثة.</div>';body.dataset.signature=signature;if(wasNearBottom)body.scrollTop=body.scrollHeight;$("threadStatus").textContent="تم تحديث الرسائل تلقائيًا."}catch(_){/* Keep the current conversation visible if a temporary refresh fails. */}}\nlet refreshTimer=setInterval(refreshLiveData,4000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")refreshLiveData()});\n$("replyForm").onsubmit=async e=>{e.preventDefault();const input=$("replyText"),button=$("sendReply");if(!activeId||!input.value.trim())return;button.disabled=true;$("threadStatus").textContent="جارٍ إرسال الرسالة…";try{await api("messages/"+encodeURIComponent(activeId),{method:"POST",body:JSON.stringify({message:input.value})});input.value="";await openConversation(conversations.find(x=>x.inquiry_id===activeId));$("threadStatus").textContent="تم إرسال الرسالة."}catch(err){$("threadStatus").textContent=err.message}finally{button.disabled=false}};
-async function init(){try{const status=await api("session");if(status.authenticated){showInbox();await loadConversations();return}showGate()}catch(e){if(String(e.message||"").includes("سجّل الدخول"))showGate();else showGate("تعذر التحقق من جلستك حاليًا. حدّث الصفحة وحاول مرة أخرى.")}}
+async function init(){
+  // First use the same Neon Auth browser session check as the main site.
+  // Then let the API confirm that the matching first-party cookie is accepted.
+  try {
+    if(auth){
+      const browserSession=await auth.getSession();
+      if(browserSession?.data?.user){
+        showInbox();
+        try { await loadConversations(); }
+        catch(e) {
+          $("conversationList").textContent = String(e.message||"").includes("سجّل الدخول")
+            ? "جلسة الدخول ظاهرة في المتصفح، لكن الخادم لم يتعرف على ملف الجلسة. حدّث الصفحة مرة واحدة، وإذا استمرت المشكلة سنصلح ربط الجلسة دون طلب بياناتك مرة أخرى."
+            : (e.message||"تعذر تحميل المحادثات.");
+        }
+        return;
+      }
+    }
+    const status=await api("session");
+    if(status.authenticated){showInbox();await loadConversations();return}
+    showGate();
+  } catch(e) {
+    showGate("تعذر التحقق من جلسة الدخول حاليًا. لم يتم تسجيل خروجك؛ حدّث الصفحة وحاول مرة أخرى.");
+  }
+}
 $("loginForm").onsubmit=async e=>{e.preventDefault();if(!auth){$("loginError").textContent="خدمة تسجيل الدخول غير متاحة حاليًا.";return}const b=$("loginSubmit");b.disabled=true;$("loginError").textContent="جارٍ تسجيل الدخول…";try{const result=await auth.signIn.email({email:$("email").value.trim(),password:$("password").value});if(result?.error)throw result.error;const status=await api("session");if(!status.authenticated)throw new Error("تم إرسال بيانات الدخول لكن لم يتم تأكيد الجلسة. أعد المحاولة.");showInbox();await loadConversations()}catch(err){$("loginError").textContent=err.message||"تعذر تسجيل الدخول."}finally{b.disabled=false}};
 $("googleLogin").onclick=async()=>{if(!auth){$("loginError").textContent="خدمة تسجيل الدخول غير متاحة حاليًا.";return}const b=$("googleLogin");b.disabled=true;$("loginError").textContent="جارٍ الاتصال بحساب Google…";try{const result=await auth.signIn.social({provider:"google",callbackURL:location.origin+"/messages.html",additionalParams:{prompt:"select_account"}});if(result?.error)throw result.error}catch(err){$("loginError").textContent=err.message||"تعذر بدء تسجيل الدخول." ;b.disabled=false}};
 init();
