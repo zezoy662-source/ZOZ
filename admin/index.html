@@ -25,6 +25,8 @@
 <div class="row"><button class="btn primary" type="submit">حفظ المشروع</button><button class="btn" type="button" id="cancelEdit">إلغاء</button></div><p id="formMessage"></p></form></div>
 <div class="panel"><h2>المشاريع الحالية</h2><div id="projects" class="projects"><p class="muted">جارٍ التحميل…</p></div></div>
 <div class="panel"><h2>سجل الإدارة</h2><div id="audit" class="projects"><p class="muted">جارٍ التحميل…</p></div></div>
+<div class="panel"><h2>سوق الدومينات — مراجعة العروض</h2><p class="muted">العروض الجديدة لا تظهر للعامة إلا بعد الموافقة عليها.</p><div id="domainListings" class="projects"><p class="muted">جارٍ التحميل…</p></div></div>
+<div class="panel"><h2>استفسارات المشترين</h2><div id="domainInquiries" class="projects"><p class="muted">جارٍ التحميل…</p></div></div>
 </main>
 </div>
 <script type="module">
@@ -65,6 +67,23 @@ async function load(){
   const log=await api("audit");$("audit").innerHTML="";
   for(const e of (log.events||[])){const item=document.createElement("p");item.className="small";item.textContent=new Date(e.created_at).toLocaleString("ar-EG")+" — "+e.action+" — "+(e.details?.name||e.entity_type);$("audit").append(item);}
   if(!log.events?.length)$("audit").innerHTML='<p class="muted">لا توجد عمليات مسجلة بعد.</p>';
+  const marketplace = await api("marketplace/admin/listings");
+  $("domainListings").innerHTML="";
+  for(const item of (marketplace.listings||[])){
+    const row=document.createElement("article");row.className="project";
+    const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name;
+    const p=document.createElement("p");p.textContent=(item.asking_price==null?"السعر عند التواصل":item.asking_price+" "+item.currency)+" · "+item.seller_email+" · "+item.status;
+    info.append(h,p);const actions=document.createElement("div");actions.className="row";
+    for(const [label,status] of [["موافقة","active"],["رفض","rejected"],["حجز","reserved"],["تم البيع","sold"]]){
+      const b=document.createElement("button");b.className="btn";b.textContent=label;b.onclick=async()=>{try{await api("marketplace/admin/listings/"+item.id,{method:"PATCH",body:JSON.stringify({status})});await load()}catch(e){alert(e.message)}};actions.append(b);
+    }
+    row.append(info,actions);$("domainListings").append(row);
+  }
+  if(!(marketplace.listings||[]).length)$("domainListings").innerHTML='<p class="muted">لا توجد عروض دومينات حتى الآن.</p>';
+  const inquiries = await api("marketplace/admin/inquiries");
+  $("domainInquiries").innerHTML="";
+  for(const item of (inquiries.inquiries||[])){const row=document.createElement("article");row.className="project";const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name+" — "+item.buyer_email;const p=document.createElement("p");p.textContent=item.message+" · "+new Date(item.created_at).toLocaleString("ar-EG");info.append(h,p);row.append(info);$("domainInquiries").append(row)}
+  if(!(inquiries.inquiries||[]).length)$("domainInquiries").innerHTML='<p class="muted">لا توجد استفسارات بعد.</p>';
 }
 async function showSession(){
   const sessionResult = await authClient.getSession();
