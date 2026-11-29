@@ -124,7 +124,8 @@ $("google").onclick=async()=>{
   try {
     const result = await authClient.signIn.social({
       provider: "google",
-      callbackURL: location.origin + "/admin/"
+      callbackURL: location.origin + "/admin/",
+      additionalParams: { prompt: "select_account" }
     });
     if (result?.error) throw result.error;
   } catch(error) {
