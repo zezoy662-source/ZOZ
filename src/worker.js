@@ -100,9 +100,9 @@ async function api(request, env) {
   // Private account records: only the signed-in user's own listings and enquiries.
   if (request.method === "GET" && url.pathname === "/api/account/listings") {
     if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
-    const rows = await sql`SELECT id, domain_name, asking_price, currency, status, created_at
-      FROM public.domain_listings WHERE seller_email=${identity.email}
-      ORDER BY created_at DESC LIMIT 100`;
+    const rows = await sql`SELECT l.id,l.domain_name,l.asking_price,l.currency,l.status,l.created_at,a.id AS ad_request_id,a.status AS ad_status
+      FROM public.domain_listings l LEFT JOIN public.ad_requests a ON a.listing_id=l.id
+      WHERE lower(l.seller_email)=lower(${identity.email}) ORDER BY l.created_at DESC LIMIT 100`;
     return json({ listings: rows });
   }
   if (request.method === "GET" && url.pathname === "/api/account/inquiries") {
@@ -112,6 +112,19 @@ async function api(request, env) {
       WHERE i.buyer_email=${identity.email}
       ORDER BY i.created_at DESC LIMIT 100`;
     return json({ inquiries: rows });
+  }
+
+  if (request.method === "POST" && /^\/api\/account\/listings\/[^/]+\/ad-request$/.test(url.pathname)) {
+    if (!identity) return json({error:"سجّل الدخول أولاً."},401);
+    const listingId=parts[3], body=await request.json().catch(()=>null);
+    const days=Number(body?.requested_days||7), budget=body?.requested_budget==null||body.requested_budget===""?null:Number(body.requested_budget);
+    if(!Number.isInteger(days)||days<1||days>90||(budget!==null&&(!Number.isFinite(budget)||budget<0))) return json({error:"مدة الإعلان أو الميزانية غير صالحة."},400);
+    const [listing]=await sql`SELECT id FROM public.domain_listings WHERE id=${listingId}::uuid AND lower(seller_email)=lower(${identity.email})`;
+    if(!listing) return json({error:"الدومين غير موجود ضمن عروض حسابك."},404);
+    const [existing]=await sql`SELECT id FROM public.ad_requests WHERE listing_id=${listingId}::uuid`;
+    if(existing) return json({error:"يوجد طلب إعلان ممول لهذا الدومين بالفعل."},409);
+    const [ad]=await sql`INSERT INTO public.ad_requests(listing_id,user_email,requested_days,requested_budget) VALUES (${listingId}::uuid,${identity.email},${days},${budget}) RETURNING id,status,requested_days`;
+    return json({ad_request:ad,message:"تم إرسال طلب الإعلان الممول. لن يظهر الدومين في السوق قبل تأكيد الدفع والاعتماد."},201);
   }
 
   // User's sponsored-ad requests and support inbox.
