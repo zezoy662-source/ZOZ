@@ -154,6 +154,12 @@ async function api(request, env) {
     return json({ message: saved }, 201);
   }
 
+  // Server-verified owner session gate for the admin UI. Never trust client-side session state.
+  if (request.method === "GET" && url.pathname === "/api/admin/session") {
+    if (!owner) return json({ error: "غير مصرح بدخول لوحة الإدارة." }, 403);
+    return json({ authenticated: true, email: owner.email });
+  }
+
   if (!owner) return json({ error: "Unauthorized" }, 401);
 
   // Owner moderation for the domain marketplace.
