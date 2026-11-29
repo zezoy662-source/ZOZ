@@ -57,15 +57,9 @@ async function proxyAuth(request, env) {
 }
 
 async function api(request, env) {
-  if (!env.DATABASE_URL || !env.NEON_AUTH_URL) return json({ error: "Server is not configured." }, 503);
-  const sql = neon(env.DATABASE_URL);
   const url = new URL(request.url);
-  const parts = url.pathname.split("/").filter(Boolean);
-  const identity = await getSessionUser(request, env);
-  const owner = identity?.email === OWNER_EMAIL ? identity : null;
-  const id = parts[2];
 
-  // RDAP provides a preliminary registry lookup, not a registrar booking guarantee.
+  // RDAP lookup is public and independent of Neon database/auth configuration.
   if (request.method === "GET" && url.pathname === "/api/domain-check") {
     const domain = (url.searchParams.get("domain") || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
     const valid = domain.length <= 253 && /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
@@ -79,6 +73,13 @@ async function api(request, env) {
       return json({ domain, result: "unknown", message: "خدمة الفحص غير متاحة مؤقتًا." }, 503);
     }
   }
+
+  if (!env.DATABASE_URL || !env.NEON_AUTH_URL) return json({ error: "Server is not configured." }, 503);
+  const sql = neon(env.DATABASE_URL);
+  const parts = url.pathname.split("/").filter(Boolean);
+  const identity = await getSessionUser(request, env);
+  const owner = identity?.email === OWNER_EMAIL ? identity : null;
+  const id = parts[2];
 
   // Public marketplace catalogue: only approved listings are visible.
   if (request.method === "GET" && url.pathname === "/api/marketplace/listings") {
