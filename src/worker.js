@@ -85,6 +85,11 @@ async function api(request, env) {
   const owner = identity && isOwnerEmail(identity.email, env) ? identity : null;
   const id = parts[2];
 
+  // Shared, privacy-safe session check for the public site and messages page.
+  if (request.method === "GET" && url.pathname === "/api/session") {
+    return json({ authenticated: Boolean(identity), owner: Boolean(owner) });
+  }
+
   // Public marketplace catalogue: only approved listings are visible.
   if (request.method === "GET" && url.pathname === "/api/marketplace/listings") {
     const term = (url.searchParams.get("q") || "").trim().slice(0, 80);
