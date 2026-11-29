@@ -152,6 +152,8 @@ async function api(request, env) {
 
   // Authenticated buyers send an enquiry; no payment is collected by ZOZ.
   if (request.method === "POST" && /^\/api\/marketplace\/listings\/[^/]+\/inquiries$/.test(url.pathname)) {
+    const [storeSettings] = await sql`SELECT marketplace_enabled FROM public.store_settings WHERE id=1`;
+    if (storeSettings && !storeSettings.marketplace_enabled) return json({ error: "إرسال الاستفسارات متوقف مؤقتًا." }, 503);
     if (!identity) return json({ error: "سجّل الدخول أولاً لإرسال استفسار." }, 401);
     const listingId = parts[3];
     const body = await request.json().catch(() => null);
