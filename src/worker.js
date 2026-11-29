@@ -169,6 +169,20 @@ async function api(request, env) {
     return json({ad_request:ad,message:"تم إرسال طلب الإعلان الممول. لن يظهر الدومين في السوق قبل تأكيد الدفع والاعتماد."},201);
   }
 
+  if (request.method === "POST" && /^\/api\/account\/ad-requests\/[^/]+\/republish$/.test(url.pathname)) {
+    if (!identity) return json({error:"سجّل الدخول أولاً."},401);
+    const adId=parts[3], body=await request.json().catch(()=>null);
+    const days=Number(body?.requested_days||7);
+    if(!Number.isInteger(days)||days<1||days>90) return json({error:"مدة الإعلان يجب أن تكون من يوم إلى 90 يومًا."},400);
+    const [ad]=await sql`SELECT id,listing_id,status,ends_at FROM public.ad_requests WHERE id=${adId}::uuid AND lower(user_email)=lower(${identity.email})`;
+    if(!ad) return json({error:"الإعلان غير موجود ضمن حسابك."},404);
+    const ended=ad.status==="expired" || ad.status==="cancelled" || ad.status==="rejected" || (ad.ends_at && new Date(ad.ends_at).getTime()<=Date.now());
+    if(!ended) return json({error:"يمكن إعادة الإعلان بعد انتهاء الحملة فقط."},409);
+    const [updated]=await sql`UPDATE public.ad_requests SET requested_days=${days},requested_budget=NULL,quoted_amount=NULL,status='pending_review',payment_status='unpaid',starts_at=NULL,ends_at=NULL,admin_note=NULL,updated_at=now() WHERE id=${adId}::uuid AND lower(user_email)=lower(${identity.email}) RETURNING id,status,payment_status,requested_days`;
+    await sql`UPDATE public.domain_listings SET status='pending',featured=false,updated_at=now() WHERE id=${ad.listing_id} AND lower(seller_email)=lower(${identity.email})`;
+    return json({ad_request:updated,message:"تم إرسال طلب إعادة الإعلان. انتظر تحديد السعر ثم أكّد الدفع؛ لن يظهر الدومين قبل اعتماد الإعلان."});
+  }
+
   // User's sponsored-ad requests and support inbox.
   if (request.method === "GET" && url.pathname === "/api/account/ad-requests") {
     if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
@@ -450,8 +464,29 @@ async function api(request, env) {
       VALUES (${owner.email},${action},'user',${userId},${JSON.stringify({action,email_masked:target.email.slice(0,1)+"•••"})}::jsonb)`;
     return json({success:true,action});
   }
+  if (request.method === "POST" && /^\/api\/admin\/ad-requests\/[^/]+\/republish$/.test(url.pathname)) {
+    const adId=parts[3];
+    const [ad]=await sql`SELECT id,listing_id,status,ends_at FROM public.ad_requests WHERE id=${adId}::uuid`;
+    if(!ad) return json({error:"الإعلان غير موجود."},404);
+    const ended=ad.status==="expired" || ad.status==="cancelled" || ad.status==="rejected" || (ad.ends_at && new Date(ad.ends_at).getTime()<=Date.now());
+    if(!ended) return json({error:"يمكن إعادة الإعلان بعد انتهاء الحملة فقط."},409);
+    const [updated]=await sql`UPDATE public.ad_requests SET status='pending_review',payment_status='unpaid',quoted_amount=NULL,starts_at=NULL,ends_at=NULL,admin_note=NULL,updated_at=now() WHERE id=${adId}::uuid RETURNING id,status,payment_status,requested_days`;
+    await sql`UPDATE public.domain_listings SET status='pending',featured=false,updated_at=now() WHERE id=${ad.listing_id}`;
+    await sql`INSERT INTO public.admin_audit_log(actor_email,action,entity_type,entity_id,details) VALUES (${owner.email},'republish','ad_request',${adId},'{"payment_required":true}'::jsonb)`;
+    return json({ad_request:updated,message:"تم فتح طلب إعلان جديد. لن يُنشر الدومين قبل تحديد السعر وتأكيد الدفع والاعتماد."});
+  }
+  if (request.method === "DELETE" && /^\/api\/admin\/ad-requests\/[^/]+$/.test(url.pathname)) {
+    const adId=parts[3];
+    const [ad]=await sql`SELECT id,status,ends_at FROM public.ad_requests WHERE id=${adId}::uuid`;
+    if(!ad) return json({error:"الإعلان غير موجود."},404);
+    const ended=ad.status==="expired" || ad.status==="cancelled" || ad.status==="rejected" || (ad.ends_at && new Date(ad.ends_at).getTime()<=Date.now());
+    if(!ended) return json({error:"لا يمكن حذف إعلان ما زال نشطًا أو قيد المراجعة."},409);
+    await sql`DELETE FROM public.ad_requests WHERE id=${adId}::uuid`;
+    await sql`INSERT INTO public.admin_audit_log(actor_email,action,entity_type,entity_id,details) VALUES (${owner.email},'delete','ad_request',${adId},'{"permanent":true}'::jsonb)`;
+    return json({success:true,message:"تم حذف سجل الإعلان نهائيًا، مع الاحتفاظ بالدومين والاستفسارات والمحادثات."});
+  }
   if (request.method === "GET" && url.pathname === "/api/admin/ad-requests") {
-    const rows=await sql`SELECT a.id,a.listing_id,a.user_email,l.domain_name,a.requested_days,a.requested_budget,a.quoted_amount,a.currency,a.status,a.payment_status,a.admin_note,a.created_at
+    const rows=await sql`SELECT a.id,a.listing_id,a.user_email,l.domain_name,a.requested_days,a.requested_budget,a.quoted_amount,a.currency,a.status,a.payment_status,a.admin_note,a.starts_at,a.ends_at,a.created_at
       FROM public.ad_requests a JOIN public.domain_listings l ON l.id=a.listing_id ORDER BY a.created_at DESC LIMIT 200`;
     return json({ad_requests:rows});
   }
