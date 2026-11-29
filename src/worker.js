@@ -182,9 +182,14 @@ async function api(request, env) {
     const body=await request.json().catch(()=>null);
     const subject=String(body?.subject||"").trim(), message=String(body?.message||"").trim();
     const category=["general","sponsored_ad","account","technical"].includes(body?.category)?body.category:"general";
+    const adRequestId=body?.ad_request_id?String(body.ad_request_id):null;
     if(subject.length<1||subject.length>160||message.length<1||message.length>4000) return json({error:"اكتب عنوانًا ورسالة صحيحة."},400);
+    if(adRequestId){
+      const [ownedAd]=await sql`SELECT id FROM public.ad_requests WHERE id=${adRequestId}::uuid AND lower(user_email)=lower(${identity.email})`;
+      if(!ownedAd) return json({error:"طلب الإعلان المرتبط غير موجود ضمن حسابك."},404);
+    }
     const [thread]=await sql`INSERT INTO public.support_conversations(user_email,subject,category,related_ad_request_id)
-      VALUES (${identity.email},${subject},${category},${body?.ad_request_id||null}::uuid) RETURNING id`;
+      VALUES (${identity.email},${subject},${category},${adRequestId}::uuid) RETURNING id`;
     await sql`INSERT INTO public.support_messages(conversation_id,sender_email,sender_name,message)
       VALUES (${thread.id},${identity.email},${identity.name},${message})`;
     return json({conversation:{id:thread.id,subject,status:"open"}},201);
