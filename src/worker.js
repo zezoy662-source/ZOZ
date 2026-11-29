@@ -114,6 +114,53 @@ async function api(request, env) {
     return json({ inquiries: rows });
   }
 
+  // User's sponsored-ad requests and support inbox.
+  if (request.method === "GET" && url.pathname === "/api/account/ad-requests") {
+    if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
+    const rows = await sql`SELECT a.id,a.listing_id,l.domain_name,a.requested_days,a.requested_budget,a.quoted_amount,a.currency,a.status,a.payment_status,a.admin_note,a.starts_at,a.ends_at,a.created_at,a.updated_at
+      FROM public.ad_requests a JOIN public.domain_listings l ON l.id=a.listing_id
+      WHERE lower(a.user_email)=lower(${identity.email}) ORDER BY a.created_at DESC LIMIT 100`;
+    return json({ ad_requests: rows });
+  }
+  if (request.method === "POST" && url.pathname === "/api/support/conversations") {
+    if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
+    const body=await request.json().catch(()=>null);
+    const subject=String(body?.subject||"").trim(), message=String(body?.message||"").trim();
+    const category=["general","sponsored_ad","account","technical"].includes(body?.category)?body.category:"general";
+    if(subject.length<1||subject.length>160||message.length<1||message.length>4000) return json({error:"اكتب عنوانًا ورسالة صحيحة."},400);
+    const [thread]=await sql`INSERT INTO public.support_conversations(user_email,subject,category,related_ad_request_id)
+      VALUES (${identity.email},${subject},${category},${body?.ad_request_id||null}::uuid) RETURNING id`;
+    await sql`INSERT INTO public.support_messages(conversation_id,sender_email,sender_name,message)
+      VALUES (${thread.id},${identity.email},${identity.name},${message})`;
+    return json({conversation:{id:thread.id,subject,status:"open"}},201);
+  }
+  if (request.method === "GET" && url.pathname === "/api/support/conversations") {
+    if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
+    const rows=owner
+      ? await sql`SELECT c.id,c.user_email,c.subject,c.category,c.status,c.created_at,c.updated_at,(SELECT message FROM public.support_messages m WHERE m.conversation_id=c.id ORDER BY created_at ASC LIMIT 1) AS opening_message FROM public.support_conversations c ORDER BY c.updated_at DESC LIMIT 200`
+      : await sql`SELECT c.id,c.subject,c.category,c.status,c.created_at,c.updated_at,(SELECT message FROM public.support_messages m WHERE m.conversation_id=c.id ORDER BY created_at ASC LIMIT 1) AS opening_message FROM public.support_conversations c WHERE lower(c.user_email)=lower(${identity.email}) ORDER BY c.updated_at DESC LIMIT 100`;
+    return json({ conversations: rows.map(({user_email,...row})=>({...row,participant:owner?"user":undefined})) });
+  }
+  if (request.method === "GET" && /^\/api\/support\/conversations\/[^/]+$/.test(url.pathname)) {
+    if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
+    const threadId=parts[3];
+    const [thread]=await sql`SELECT id,user_email,subject,status FROM public.support_conversations WHERE id=${threadId}::uuid`;
+    if(!thread||(!owner&&thread.user_email.toLowerCase()!==identity.email.toLowerCase())) return json({error:"المحادثة غير متاحة."},404);
+    const rows=await sql`SELECT sender_email,sender_name,message,created_at FROM public.support_messages WHERE conversation_id=${threadId}::uuid ORDER BY created_at ASC`;
+    return json({conversation:{id:thread.id,subject:thread.subject,status:thread.status},messages:rows.map(m=>({sender:m.sender_email.toLowerCase()===identity.email.toLowerCase()?"me":"other",sender_name:m.sender_name,message:m.message,created_at:m.created_at}))});
+  }
+  if (request.method === "POST" && /^\/api\/support\/conversations\/[^/]+$/.test(url.pathname)) {
+    if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
+    const threadId=parts[3], body=await request.json().catch(()=>null), message=String(body?.message||"").trim();
+    if(!message||message.length>4000) return json({error:"اكتب رسالة من 1 إلى 4000 حرف."},400);
+    const [thread]=await sql`SELECT id,user_email,status FROM public.support_conversations WHERE id=${threadId}::uuid`;
+    if(!thread||(!owner&&thread.user_email.toLowerCase()!==identity.email.toLowerCase())) return json({error:"المحادثة غير متاحة."},404);
+    if(thread.status==="closed"&&!owner) return json({error:"هذه المحادثة مغلقة."},409);
+    await sql`INSERT INTO public.support_messages(conversation_id,sender_email,sender_name,message) VALUES (${threadId}::uuid,${identity.email},${identity.name},${message})`;
+    await sql`UPDATE public.support_conversations SET status='answered',updated_at=now() WHERE id=${threadId}::uuid`;
+    return json({success:true},201);
+  }
+
   // Public marketplace catalogue: only approved listings are visible.
   if (request.method === "GET" && url.pathname === "/api/marketplace/listings") {
     const [storeSettings] = await sql`SELECT marketplace_enabled FROM public.store_settings WHERE id=1`;
@@ -143,7 +190,15 @@ async function api(request, env) {
       const [listing] = await sql`INSERT INTO public.domain_listings (domain_name, normalized_domain, description, asking_price, currency, category, seller_email, seller_name, status)
         VALUES (${domain}, ${domain}, ${String(body.description || "").trim()}, ${price}, ${body.currency || "USD"}, ${String(body.category || "brand").slice(0,40)}, ${identity.email}, ${identity.name}, 'pending')
         RETURNING id, domain_name, status, created_at`;
-      return json({ listing, message: "تم استلام العرض وسيظهر بعد مراجعته." }, 201);
+      const requestedDays = Number(body?.requested_days || 7);
+      const requestedBudget = body?.requested_budget == null || body.requested_budget === "" ? null : Number(body.requested_budget);
+      if (!Number.isInteger(requestedDays) || requestedDays < 1 || requestedDays > 90 || (requestedBudget !== null && (!Number.isFinite(requestedBudget) || requestedBudget < 0))) {
+        await sql`DELETE FROM public.domain_listings WHERE id=${listing.id}`;
+        return json({ error: "مدة الإعلان أو الميزانية المقترحة غير صالحة." }, 400);
+      }
+      const [adRequest] = await sql`INSERT INTO public.ad_requests (listing_id,user_email,requested_days,requested_budget)
+        VALUES (${listing.id},${identity.email},${requestedDays},${requestedBudget}) RETURNING id,status,requested_days`;
+      return json({ listing, ad_request: adRequest, message: "تم استلام طلب الإعلان الممول. لن يظهر الدومين في السوق قبل مراجعة الإدارة وتأكيد الدفع." }, 201);
     } catch (error) {
       if (String(error?.message || "").includes("domain_listings_normalized_domain_key")) return json({ error: "هذا الدومين مُدرج بالفعل." }, 409);
       throw error;
@@ -269,6 +324,56 @@ async function api(request, env) {
     return json({ users: rows, read_only: true });
   }
 
+  if (request.method === "PATCH" && /^\/api\/admin\/users\/[^/]+$/.test(url.pathname)) {
+    const userId=parts[3], body=await request.json().catch(()=>null);
+    const action=body?.action;
+    const [target]=await sql`SELECT id::text AS id,email,role FROM neon_auth."user" WHERE id=${userId}::uuid`;
+    if(!target) return json({error:"الحساب غير موجود."},404);
+    if(isOwnerEmail(target.email,env)||target.role==="admin") return json({error:"لا يمكن تعطيل أو تعديل حساب المالك أو حساب إداري."},403);
+    if(!["suspend","ban","activate"].includes(action)) return json({error:"إجراء الحساب غير صالح."},400);
+    if(action==="activate") {
+      await sql`UPDATE neon_auth."user" SET banned=false,"banReason"=NULL,"banExpires"=NULL,"updatedAt"=now() WHERE id=${userId}::uuid`;
+    } else {
+      const reason=String(body?.reason|| (action==="ban"?"تم إيقاف الحساب بواسطة الإدارة.":"تم تعطيل الحساب مؤقتًا بواسطة الإدارة.")).trim().slice(0,500);
+      const expires=action==="suspend"?new Date(Date.now()+7*24*60*60*1000):null;
+      await sql`UPDATE neon_auth."user" SET banned=true,"banReason"=${reason},"banExpires"=${expires},"updatedAt"=now() WHERE id=${userId}::uuid`;
+      await sql`DELETE FROM neon_auth."session" WHERE "userId"=${userId}::uuid`;
+    }
+    await sql`INSERT INTO public.admin_audit_log(actor_email,action,entity_type,entity_id,details)
+      VALUES (${owner.email},${action},'user',${userId},${JSON.stringify({action,email_masked:target.email.slice(0,1)+"•••"})}::jsonb)`;
+    return json({success:true,action});
+  }
+  if (request.method === "GET" && url.pathname === "/api/admin/ad-requests") {
+    const rows=await sql`SELECT a.id,a.listing_id,a.user_email,l.domain_name,a.requested_days,a.requested_budget,a.quoted_amount,a.currency,a.status,a.payment_status,a.admin_note,a.created_at
+      FROM public.ad_requests a JOIN public.domain_listings l ON l.id=a.listing_id ORDER BY a.created_at DESC LIMIT 200`;
+    return json({ad_requests:rows});
+  }
+  if (request.method === "PATCH" && /^\/api\/admin\/ad-requests\/[^/]+$/.test(url.pathname)) {
+    const requestId=parts[3], body=await request.json().catch(()=>null);
+    const [current]=await sql`SELECT id,listing_id,status,payment_status FROM public.ad_requests WHERE id=${requestId}::uuid`;
+    if(!current) return json({error:"طلب الإعلان غير موجود."},404);
+    const amount=body?.quoted_amount==null||body.quoted_amount===""?null:Number(body.quoted_amount);
+    const currency=body?.currency||"EGP", status=body?.status;
+    if(amount!==null&&(!Number.isFinite(amount)||amount<0)) return json({error:"قيمة السعر غير صحيحة."},400);
+    if(!["pending_review","quoted","payment_review","paid","approved","rejected","cancelled","expired"].includes(status)) return json({error:"حالة الطلب غير صحيحة."},400);
+    if(!["EGP","USD"].includes(currency)) return json({error:"العملة غير صحيحة."},400);
+    const paymentStatus=body?.payment_status||current.payment_status;
+    if(!["unpaid","reported","confirmed","rejected"].includes(paymentStatus)) return json({error:"حالة الدفع غير صحيحة."},400);
+    if(status==="approved"&&(paymentStatus!=="confirmed"||!amount)) return json({error:"لا يمكن اعتماد الإعلان قبل تحديد السعر وتأكيد الدفع."},409);
+    const note=String(body?.admin_note||"").slice(0,1000);
+    const [updated]=await sql`UPDATE public.ad_requests SET quoted_amount=${amount},currency=${currency},status=${status},payment_status=${paymentStatus},admin_note=${note},updated_at=now(),
+      starts_at=CASE WHEN ${status}='approved' THEN COALESCE(starts_at,now()) ELSE starts_at END,
+      ends_at=CASE WHEN ${status}='approved' THEN COALESCE(ends_at,now()+make_interval(days=>requested_days)) ELSE ends_at END
+      WHERE id=${requestId}::uuid RETURNING id,status,payment_status,quoted_amount,currency,admin_note,starts_at,ends_at`;
+    if(status==="approved") await sql`UPDATE public.domain_listings SET status='active',featured=true,updated_at=now() WHERE id=${current.listing_id}`;
+    if(["rejected","cancelled"].includes(status)) await sql`UPDATE public.domain_listings SET status='rejected',updated_at=now() WHERE id=${current.listing_id}`;
+    await sql`INSERT INTO public.admin_audit_log(actor_email,action,entity_type,entity_id,details) VALUES (${owner.email},'moderate','ad_request',${requestId},${JSON.stringify({status,payment_status:paymentStatus,quoted_amount:amount})}::jsonb)`;
+    return json({ad_request:updated});
+  }
+  if (request.method === "GET" && url.pathname === "/api/admin/support/conversations") {
+    const rows=await sql`SELECT c.id,c.user_email,c.subject,c.category,c.status,c.created_at,c.updated_at,(SELECT message FROM public.support_messages m WHERE m.conversation_id=c.id ORDER BY created_at ASC LIMIT 1) AS opening_message FROM public.support_conversations c ORDER BY c.updated_at DESC LIMIT 200`;
+    return json({conversations:rows});
+  }
   // Owner moderation for the domain marketplace.
   if (request.method === "GET" && url.pathname === "/api/marketplace/admin/listings") {
     const rows = await sql`SELECT id, domain_name, description, asking_price, currency, status, featured, created_at FROM public.domain_listings ORDER BY created_at DESC LIMIT 200`;
