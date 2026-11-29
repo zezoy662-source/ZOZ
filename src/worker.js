@@ -14,7 +14,7 @@ async function getSessionUser(request, env) {
   const cookie = request.headers.get("cookie");
   if (!cookie || !env.NEON_AUTH_URL) return null;
   const sessionUrl = new URL("get-session", env.NEON_AUTH_URL.endsWith("/") ? env.NEON_AUTH_URL : env.NEON_AUTH_URL + "/");
-  const response = await fetch(sessionUrl, { headers: { cookie, accept: "application/json" }, redirect: "manual" });
+  const response = await fetch(sessionUrl, { headers: { cookie, accept: "application/json", origin: new URL(request.url).origin }, redirect: "manual" });
   if (!response.ok) return null;
   const session = await response.json().catch(() => null);
   const email = session?.user?.email?.toLowerCase();
