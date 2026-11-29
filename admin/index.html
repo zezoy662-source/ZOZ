@@ -72,11 +72,22 @@ async function load(){
   for(const item of (marketplace.listings||[])){
     const row=document.createElement("article");row.className="project";
     const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name;
-    const p=document.createElement("p");p.textContent=(item.asking_price==null?"السعر عند التواصل":item.asking_price+" "+item.currency)+" · "+item.seller_email+" · "+item.status;
+    const statusLabels={pending:"بانتظار المراجعة",active:"نشط ومتاح",rejected:"مرفوض",reserved:"محجوز",sold:"تم البيع"};
+    const p=document.createElement("p");p.textContent=(item.asking_price==null?"السعر عند التواصل":item.asking_price+" "+item.currency)+" · "+item.seller_email+" · "+(statusLabels[item.status]||item.status);
     info.append(h,p);const actions=document.createElement("div");actions.className="row";
-    for(const [label,status] of [["موافقة","active"],["رفض","rejected"],["حجز","reserved"],["تم البيع","sold"]]){
+    const availableActions = item.status==="pending"
+      ? [["موافقة","active"],["رفض","rejected"]]
+      : item.status==="active"
+        ? [["حجز","reserved"],["تم البيع","sold"]]
+        : item.status==="reserved"
+          ? [["إلغاء الحجز","active"],["تم البيع","sold"]]
+          : item.status==="rejected"
+            ? [["إعادة تفعيل","active"]]
+            : [];
+    for(const [label,status] of availableActions){
       const b=document.createElement("button");b.className="btn";b.textContent=label;b.onclick=async()=>{try{await api("marketplace/admin/listings/"+item.id,{method:"PATCH",body:JSON.stringify({status})});await load()}catch(e){alert(e.message)}};actions.append(b);
     }
+    if(!availableActions.length){const done=document.createElement("span");done.className="small";done.textContent="لا توجد إجراءات متاحة";actions.append(done)}
     row.append(info,actions);$("domainListings").append(row);
   }
   if(!(marketplace.listings||[]).length)$("domainListings").innerHTML='<p class="muted">لا توجد عروض دومينات حتى الآن.</p>';
