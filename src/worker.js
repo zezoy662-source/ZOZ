@@ -68,7 +68,7 @@ async function api(request, env) {
   // RDAP provides a preliminary registry lookup, not a registrar booking guarantee.
   if (request.method === "GET" && url.pathname === "/api/domain-check") {
     const domain = (url.searchParams.get("domain") || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
-    const valid = domain.length <= 253 && /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/.test(domain);
+    const valid = domain.length <= 253 && /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
     if (!valid) return json({ error: "أدخل اسم دومين صحيحًا مثل example.com." }, 400);
     try {
       const rdap = await fetch("https://rdap.org/domain/" + encodeURIComponent(domain), { headers: { accept: "application/rdap+json, application/json" } });
