@@ -93,7 +93,7 @@ async function load(){
   if(!(marketplace.listings||[]).length)$("domainListings").innerHTML='<p class="muted">لا توجد عروض دومينات حتى الآن.</p>';
   const inquiries = await api("marketplace/admin/inquiries");
   $("domainInquiries").innerHTML="";
-  for(const item of (inquiries.inquiries||[])){const row=document.createElement("article");row.className="project";const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name+" — "+item.buyer_email;const p=document.createElement("p");p.textContent=item.message+" · "+new Date(item.created_at).toLocaleString("ar-EG");info.append(h,p);row.append(info);$("domainInquiries").append(row)}
+  for(const item of (inquiries.inquiries||[])){const row=document.createElement("article");row.className="project";const info=document.createElement("div");const h=document.createElement("h3");h.textContent=item.domain_name;const who=document.createElement("p");who.textContent="المشتري: "+(item.buyer_name||"الاسم غير متاح")+" · "+item.buyer_email;const p=document.createElement("p");p.textContent=item.message+" · "+new Date(item.created_at).toLocaleString("ar-EG");info.append(h,who,p);row.append(info);$("domainInquiries").append(row)}
   if(!(inquiries.inquiries||[]).length)$("domainInquiries").innerHTML='<p class="muted">لا توجد استفسارات بعد.</p>';
 }
 async function showSession(){
