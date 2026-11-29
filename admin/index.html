@@ -102,12 +102,20 @@ async function showSession(){
   if (sessionResult?.error) throw sessionResult.error;
   const user = sessionResult?.data?.user;
   const currentEmail = String(user?.email || "").trim().toLowerCase();
-  if(currentEmail === "waelmo1012@gmail.com"){
+  // The Worker must independently verify the same cookie before any admin UI is shown.
+  let serverOwner = false;
+  if (user) {
+    try {
+      const verified = await api("admin/session");
+      serverOwner = verified.authenticated === true && verified.email === "waelmo1012@gmail.com";
+    } catch (_) { serverOwner = false; }
+  }
+  if(currentEmail === "waelmo1012@gmail.com" && serverOwner){
     $("login").classList.add("hidden");$("dashboard").classList.remove("hidden");$("logout").classList.remove("hidden");$("who").textContent=user.email;
     try{await load()}catch(e){$("projects").textContent=e.message}
   }else{
     $("login").classList.remove("hidden");$("dashboard").classList.add("hidden");$("logout").classList.add("hidden");
-    if(user) $("loginError").textContent="الحساب الذي أعادته جلسة الدخول هو: " + (user.email || "لا يوجد بريد في بيانات الجلسة") + ". البريد المصرّح به لإدارة ZOZ هو waelmo1012@gmail.com.";
+    if(user) $("loginError").textContent="الحساب الحالي غير مخوّل لإدارة ZOZ. تم رفض التحقق من صلاحية المالك على الخادم.";
   }
 }
 $("google").onclick=async()=>{
