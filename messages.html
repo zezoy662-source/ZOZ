@@ -1,6 +1,14 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
+<script>
+// Preview deployments use a temporary hostname that is not trusted by Neon Auth.
+// Move visitors to the canonical production origin before any page scripts run.
+if (/^[a-f0-9]{8,}-zoz\\.waelmo1012\\.workers\\.dev$/i.test(location.hostname)) {
+  location.replace("https://zoz.waelmo1012.workers.dev" + location.pathname + location.search + location.hash);
+}
+</script>
+
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#08111f"><meta name="robots" content="noindex,nofollow">
 <title>ZOZ — الرسائل والمحادثات</title>
