@@ -625,7 +625,15 @@ export default {
       headers.delete("x-forwarded-host");
       headers.delete("x-forwarded-proto");
       const init = { method: request.method, headers, redirect: "manual" };
-      if (request.method !== "GET" && request.method !== "HEAD") init.body = request.body;
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        if (headers.get("content-type")?.includes("application/json")) {
+          const body = await request.text();
+          init.body = body.split(url.origin).join("https://zoz.waelmo1012.workers.dev");
+          headers.delete("content-length");
+        } else {
+          init.body = request.body;
+        }
+      }
       try {
         return await fetch(destination, init);
       } catch (error) {
