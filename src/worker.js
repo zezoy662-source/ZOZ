@@ -143,7 +143,9 @@ async function api(request, env) {
   if (request.method === "GET" && url.pathname === "/api/account/listings") {
     if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
     const rows = await sql`SELECT l.id,l.domain_name,l.description,l.asking_price,l.currency,l.category,l.status,l.created_at,a.id AS ad_request_id,a.status AS ad_status,a.payment_status AS ad_payment_status
-      FROM public.domain_listings l LEFT JOIN public.ad_requests a ON a.listing_id=l.id
+      FROM public.domain_listings l LEFT JOIN LATERAL (
+        SELECT id,status,payment_status FROM public.ad_requests WHERE listing_id=l.id ORDER BY created_at DESC,id DESC LIMIT 1
+      ) a ON true
       WHERE lower(l.seller_email)=lower(${identity.email}) ORDER BY l.created_at DESC LIMIT 100`;
     return json({ listings: rows });
   }
@@ -163,8 +165,9 @@ async function api(request, env) {
     if(!Number.isInteger(days)||days<1||days>90||(budget!==null&&(!Number.isFinite(budget)||budget<0))) return json({error:"مدة الإعلان أو الميزانية غير صالحة."},400);
     const [listing]=await sql`SELECT id FROM public.domain_listings WHERE id=${listingId}::uuid AND lower(seller_email)=lower(${identity.email})`;
     if(!listing) return json({error:"الدومين غير موجود ضمن عروض حسابك."},404);
-    const [existing]=await sql`SELECT id FROM public.ad_requests WHERE listing_id=${listingId}::uuid`;
-    if(existing) return json({error:"يوجد طلب إعلان ممول لهذا الدومين بالفعل."},409);
+    const [existing]=await sql`SELECT id FROM public.ad_requests WHERE listing_id=${listingId}::uuid
+      AND status NOT IN ('expired','cancelled','rejected') AND (ends_at IS NULL OR ends_at>now()) LIMIT 1`;
+    if(existing) return json({error:"يوجد طلب إعلان ممول نشط أو قيد المراجعة لهذا الدومين بالفعل."},409);
     const [ad]=await sql`INSERT INTO public.ad_requests(listing_id,user_email,requested_days,requested_budget) VALUES (${listingId}::uuid,${identity.email},${days},${budget}) RETURNING id,status,requested_days`;
     return json({ad_request:ad,message:"تم إرسال طلب الإعلان الممول. لن يظهر الدومين في السوق قبل تأكيد الدفع والاعتماد."},201);
   }
@@ -178,9 +181,14 @@ async function api(request, env) {
     if(!ad) return json({error:"الإعلان غير موجود ضمن حسابك."},404);
     const ended=ad.status==="expired" || ad.status==="cancelled" || ad.status==="rejected" || (ad.ends_at && new Date(ad.ends_at).getTime()<=Date.now());
     if(!ended) return json({error:"يمكن إعادة الإعلان بعد انتهاء الحملة فقط."},409);
-    const [updated]=await sql`UPDATE public.ad_requests SET requested_days=${days},requested_budget=NULL,quoted_amount=NULL,status='pending_review',payment_status='unpaid',starts_at=NULL,ends_at=NULL,admin_note=NULL,updated_at=now() WHERE id=${adId}::uuid AND lower(user_email)=lower(${identity.email}) RETURNING id,status,payment_status,requested_days`;
+    const [active]=await sql`SELECT id FROM public.ad_requests WHERE listing_id=${ad.listing_id}
+      AND status NOT IN ('expired','cancelled','rejected') AND (ends_at IS NULL OR ends_at>now()) LIMIT 1`;
+    if(active) return json({error:"يوجد بالفعل طلب حملة جديدة نشط أو قيد المراجعة لهذا الدومين."},409);
+    const [updated]=await sql`INSERT INTO public.ad_requests(listing_id,user_email,requested_days,requested_budget)
+      VALUES (${ad.listing_id},${identity.email},${days},NULL)
+      RETURNING id,listing_id,status,payment_status,requested_days,created_at`;
     await sql`UPDATE public.domain_listings SET status='pending',featured=false,updated_at=now() WHERE id=${ad.listing_id} AND lower(seller_email)=lower(${identity.email})`;
-    return json({ad_request:updated,message:"تم إرسال طلب إعادة الإعلان. انتظر تحديد السعر ثم أكّد الدفع؛ لن يظهر الدومين قبل اعتماد الإعلان."});
+    return json({ad_request:updated,message:"تم إنشاء حملة جديدة مستقلة مع الاحتفاظ بسجل الحملة السابقة. انتظر تحديد السعر ثم أكّد الدفع؛ لن يظهر الدومين قبل اعتماد الإعلان."},201);
   }
 
   // User's sponsored-ad requests and support inbox.
@@ -470,10 +478,15 @@ async function api(request, env) {
     if(!ad) return json({error:"الإعلان غير موجود."},404);
     const ended=ad.status==="expired" || ad.status==="cancelled" || ad.status==="rejected" || (ad.ends_at && new Date(ad.ends_at).getTime()<=Date.now());
     if(!ended) return json({error:"يمكن إعادة الإعلان بعد انتهاء الحملة فقط."},409);
-    const [updated]=await sql`UPDATE public.ad_requests SET status='pending_review',payment_status='unpaid',quoted_amount=NULL,starts_at=NULL,ends_at=NULL,admin_note=NULL,updated_at=now() WHERE id=${adId}::uuid RETURNING id,status,payment_status,requested_days`;
+    const [active]=await sql`SELECT id FROM public.ad_requests WHERE listing_id=${ad.listing_id}
+      AND status NOT IN ('expired','cancelled','rejected') AND (ends_at IS NULL OR ends_at>now()) LIMIT 1`;
+    if(active) return json({error:"يوجد بالفعل طلب حملة جديدة نشط أو قيد المراجعة لهذا الدومين."},409);
+    const [updated]=await sql`INSERT INTO public.ad_requests(listing_id,user_email,requested_days,requested_budget)
+      SELECT listing_id,user_email,requested_days,NULL FROM public.ad_requests WHERE id=${adId}::uuid
+      RETURNING id,listing_id,status,payment_status,requested_days,created_at`;
     await sql`UPDATE public.domain_listings SET status='pending',featured=false,updated_at=now() WHERE id=${ad.listing_id}`;
-    await sql`INSERT INTO public.admin_audit_log(actor_email,action,entity_type,entity_id,details) VALUES (${owner.email},'republish','ad_request',${adId},'{"payment_required":true}'::jsonb)`;
-    return json({ad_request:updated,message:"تم فتح طلب إعلان جديد. لن يُنشر الدومين قبل تحديد السعر وتأكيد الدفع والاعتماد."});
+    await sql`INSERT INTO public.admin_audit_log(actor_email,action,entity_type,entity_id,details) VALUES (${owner.email},'republish','ad_request',${updated.id},${JSON.stringify({payment_required:true,previous_campaign_id:adId})}::jsonb)`;
+    return json({ad_request:updated,message:"تم إنشاء حملة جديدة مستقلة مع الاحتفاظ بالحملة السابقة. لن يُنشر الدومين قبل تحديد السعر وتأكيد الدفع والاعتماد."},201);
   }
   if (request.method === "DELETE" && /^\/api\/admin\/ad-requests\/[^/]+$/.test(url.pathname)) {
     const adId=parts[3];
