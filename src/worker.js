@@ -512,6 +512,9 @@ async function api(request, env) {
     if(!current) return json({error:"طلب الإعلان غير موجود."},404);
     const currentEnded=current.status==="expired"||current.status==="cancelled"||current.status==="rejected"||(current.ends_at&&new Date(current.ends_at).getTime()<=Date.now());
     if(currentEnded) return json({error:"هذا الإعلان منتهٍ أو ملغي. استخدم إجراء إعادة الإعلان لإنشاء حملة جديدة تتطلب تأكيد دفع جديد."},409);
+    const [currentListing]=await sql`SELECT status FROM public.domain_listings WHERE id=${current.listing_id}`;
+    if(!currentListing) return json({error:"الدومين المرتبط بالإعلان غير موجود."},404);
+    if(currentListing.status==="sold" && body?.status==="approved") return json({error:"الدومين مباع بالفعل؛ لا يمكن اعتماد حملة جديدة له أو إعادته إلى السوق."},409);
     const amount=body?.quoted_amount==null||body.quoted_amount===""?null:Number(body.quoted_amount);
     const currency=body?.currency||"EGP", status=body?.status;
     if(amount!==null&&(!Number.isFinite(amount)||amount<0)) return json({error:"قيمة السعر غير صحيحة."},400);
@@ -526,7 +529,7 @@ async function api(request, env) {
       ends_at=CASE WHEN ${status}='approved' THEN COALESCE(ends_at,now()+make_interval(days=>requested_days)) ELSE ends_at END
       WHERE id=${requestId}::uuid RETURNING id,status,payment_status,quoted_amount,currency,admin_note,starts_at,ends_at`;
     if(status==="approved") await sql`UPDATE public.domain_listings SET status='active',featured=true,updated_at=now() WHERE id=${current.listing_id}`;
-    if(["rejected","cancelled"].includes(status)) await sql`UPDATE public.domain_listings SET status='rejected',updated_at=now() WHERE id=${current.listing_id}`;
+    if(["rejected","cancelled"].includes(status)) await sql`UPDATE public.domain_listings SET status='rejected',updated_at=now() WHERE id=${current.listing_id} AND status<>'sold'`;
     await sql`INSERT INTO public.admin_audit_log(actor_email,action,entity_type,entity_id,details) VALUES (${owner.email},'moderate','ad_request',${requestId},${JSON.stringify({status,payment_status:paymentStatus,quoted_amount:amount})}::jsonb)`;
     return json({ad_request:updated});
   }
