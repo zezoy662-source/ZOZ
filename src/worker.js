@@ -607,18 +607,31 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Cloudflare creates temporary preview hosts such as
-    // <hash>-zoz.waelmo1012.workers.dev. Neon Auth trusts only the
-    // canonical production origin, so send browser navigations to production
-    // instead of weakening the trusted-origin policy for ephemeral previews.
+    // Temporary Cloudflare preview hosts are aliases of the canonical production
+    // Worker. Proxy every method to production so auth cookies and API requests
+    // are handled by the same trusted origin without adding ephemeral hosts to
+    // Neon Auth's trusted_origins list.
     if (/^[a-f0-9]{8,}-zoz\.waelmo1012\.workers\.dev$/i.test(url.hostname)) {
-      if (request.method === "GET" || request.method === "HEAD") {
-        const destination = new URL(url.pathname + url.search, "https://zoz.waelmo1012.workers.dev");
-        return Response.redirect(destination.toString(), 302);
+      const destination = new URL(url.pathname + url.search, "https://zoz.waelmo1012.workers.dev");
+      const headers = new Headers(request.headers);
+      headers.set("origin", "https://zoz.waelmo1012.workers.dev");
+      if (headers.has("referer")) {
+        const referer = new URL(headers.get("referer"));
+        referer.host = "zoz.waelmo1012.workers.dev";
+        referer.protocol = "https:";
+        headers.set("referer", referer.toString());
       }
-      return json({
-        error: "This temporary preview does not support authenticated actions. Please use https://zoz.waelmo1012.workers.dev."
-      }, 421);
+      headers.delete("host");
+      headers.delete("x-forwarded-host");
+      headers.delete("x-forwarded-proto");
+      const init = { method: request.method, headers, redirect: "manual" };
+      if (request.method !== "GET" && request.method !== "HEAD") init.body = request.body;
+      try {
+        return await fetch(destination, init);
+      } catch (error) {
+        console.error("ZOZ preview proxy error", error);
+        return json({ error: "تعذر الاتصال بنسخة الإنتاج مؤقتًا." }, 502);
+      }
     }
 
     if (url.pathname === "/auth" || url.pathname.startsWith("/auth/")) {
