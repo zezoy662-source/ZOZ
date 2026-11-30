@@ -492,8 +492,10 @@ async function api(request, env) {
   }
   if (request.method === "PATCH" && /^\/api\/admin\/ad-requests\/[^/]+$/.test(url.pathname)) {
     const requestId=parts[3], body=await request.json().catch(()=>null);
-    const [current]=await sql`SELECT id,listing_id,status,payment_status FROM public.ad_requests WHERE id=${requestId}::uuid`;
+    const [current]=await sql`SELECT id,listing_id,status,payment_status,ends_at FROM public.ad_requests WHERE id=${requestId}::uuid`;
     if(!current) return json({error:"طلب الإعلان غير موجود."},404);
+    const currentEnded=current.status==="expired"||current.status==="cancelled"||current.status==="rejected"||(current.ends_at&&new Date(current.ends_at).getTime()<=Date.now());
+    if(currentEnded) return json({error:"هذا الإعلان منتهٍ أو ملغي. استخدم إجراء إعادة الإعلان لإنشاء حملة جديدة تتطلب تأكيد دفع جديد."},409);
     const amount=body?.quoted_amount==null||body.quoted_amount===""?null:Number(body.quoted_amount);
     const currency=body?.currency||"EGP", status=body?.status;
     if(amount!==null&&(!Number.isFinite(amount)||amount<0)) return json({error:"قيمة السعر غير صحيحة."},400);
