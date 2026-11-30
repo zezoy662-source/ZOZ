@@ -2,7 +2,7 @@
 <script>
 // Preview deployments use a temporary hostname that is not trusted by Neon Auth.
 // Move visitors to the canonical production origin before any page scripts run.
-if (/^[a-f0-9]{8,}-zoz\\.waelmo1012\\.workers\\.dev$/i.test(location.hostname)) {
+if (/^[a-f0-9]{8,}-zoz\.waelmo1012\.workers\.dev$/i.test(location.hostname)) {
   location.replace("https://zoz.waelmo1012.workers.dev" + location.pathname + location.search + location.hash);
 }
 </script>
