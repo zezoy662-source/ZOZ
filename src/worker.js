@@ -611,7 +611,7 @@ export default {
     // <hash>-zoz.waelmo1012.workers.dev. Neon Auth trusts only the
     // canonical production origin, so send browser navigations to production
     // instead of weakening the trusted-origin policy for ephemeral previews.
-    if (/^[a-f0-9]{8,}-zoz\\.waelmo1012\\.workers\\.dev$/i.test(url.hostname)) {
+    if (/^[a-f0-9]{8,}-zoz\.waelmo1012\.workers\.dev$/i.test(url.hostname)) {
       if (request.method === "GET" || request.method === "HEAD") {
         const destination = new URL(url.pathname + url.search, "https://zoz.waelmo1012.workers.dev");
         return Response.redirect(destination.toString(), 302);
