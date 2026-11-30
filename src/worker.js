@@ -132,8 +132,9 @@ async function api(request, env) {
   if (request.method === "DELETE" && /^\/api\/account\/listings\/[^/]+$/.test(url.pathname)) {
     if (!identity) return json({error:"سجّل الدخول أولاً."},401);
     const listingId=parts[3];
-    const [listing]=await sql`SELECT id FROM public.domain_listings WHERE id=${listingId}::uuid AND lower(seller_email)=lower(${identity.email})`;
+    const [listing]=await sql`SELECT id,status FROM public.domain_listings WHERE id=${listingId}::uuid AND lower(seller_email)=lower(${identity.email})`;
     if(!listing) return json({error:"الدومين غير موجود ضمن عروض حسابك."},404);
+    if(listing.status==="sold") return json({error:"هذا الدومين مسجل كمباع ولا يمكن طلب إعلان جديد له."},409);
     await sql`UPDATE public.domain_listings SET status='rejected',featured=false,updated_at=now() WHERE id=${listingId}::uuid AND lower(seller_email)=lower(${identity.email})`;
     await sql`UPDATE public.ad_requests SET status=CASE WHEN status='expired' THEN status ELSE 'cancelled' END,updated_at=now() WHERE listing_id=${listingId}::uuid AND lower(user_email)=lower(${identity.email})`;
     return json({success:true,message:"تم إخفاء الدومين وإيقاف الإعلان. احتفظنا بالاستفسارات والمحادثات السابقة."});
@@ -177,8 +178,9 @@ async function api(request, env) {
     const adId=parts[3], body=await request.json().catch(()=>null);
     const days=Number(body?.requested_days||7);
     if(!Number.isInteger(days)||days<1||days>90) return json({error:"مدة الإعلان يجب أن تكون من يوم إلى 90 يومًا."},400);
-    const [ad]=await sql`SELECT id,listing_id,status,ends_at FROM public.ad_requests WHERE id=${adId}::uuid AND lower(user_email)=lower(${identity.email})`;
+    const [ad]=await sql`SELECT a.id,a.listing_id,a.status,a.ends_at,l.status AS listing_status FROM public.ad_requests a JOIN public.domain_listings l ON l.id=a.listing_id WHERE a.id=${adId}::uuid AND lower(a.user_email)=lower(${identity.email})`;
     if(!ad) return json({error:"الإعلان غير موجود ضمن حسابك."},404);
+    if(ad.listing_status==="sold") return json({error:"هذا الدومين مباع بالفعل ولا يمكن إعادة الإعلان عنه."},409);
     const ended=ad.status==="expired" || ad.status==="cancelled" || ad.status==="rejected" || (ad.ends_at && new Date(ad.ends_at).getTime()<=Date.now());
     if(!ended) return json({error:"يمكن إعادة الإعلان بعد انتهاء الحملة فقط."},409);
     const [active]=await sql`SELECT id FROM public.ad_requests WHERE listing_id=${ad.listing_id}
@@ -194,7 +196,7 @@ async function api(request, env) {
   // User's sponsored-ad requests and support inbox.
   if (request.method === "GET" && url.pathname === "/api/account/ad-requests") {
     if (!identity) return json({ error: "سجّل الدخول أولاً." }, 401);
-    const rows = await sql`SELECT a.id,a.listing_id,l.domain_name,a.requested_days,a.requested_budget,a.quoted_amount,a.currency,a.status,a.payment_status,a.admin_note,a.starts_at,a.ends_at,a.created_at,a.updated_at
+    const rows = await sql`SELECT a.id,a.listing_id,l.domain_name,l.status AS listing_status,a.requested_days,a.requested_budget,a.quoted_amount,a.currency,a.status,a.payment_status,a.admin_note,a.starts_at,a.ends_at,a.created_at,a.updated_at
       FROM public.ad_requests a JOIN public.domain_listings l ON l.id=a.listing_id
       WHERE lower(a.user_email)=lower(${identity.email}) ORDER BY a.created_at DESC LIMIT 100`;
     return json({ ad_requests: rows });
@@ -474,8 +476,9 @@ async function api(request, env) {
   }
   if (request.method === "POST" && /^\/api\/admin\/ad-requests\/[^/]+\/republish$/.test(url.pathname)) {
     const adId=parts[3];
-    const [ad]=await sql`SELECT id,listing_id,status,ends_at FROM public.ad_requests WHERE id=${adId}::uuid`;
+    const [ad]=await sql`SELECT a.id,a.listing_id,a.status,a.ends_at,l.status AS listing_status FROM public.ad_requests a JOIN public.domain_listings l ON l.id=a.listing_id WHERE a.id=${adId}::uuid`;
     if(!ad) return json({error:"الإعلان غير موجود."},404);
+    if(ad.listing_status==="sold") return json({error:"هذا الدومين مباع بالفعل ولا يمكن إعادة الإعلان عنه."},409);
     const ended=ad.status==="expired" || ad.status==="cancelled" || ad.status==="rejected" || (ad.ends_at && new Date(ad.ends_at).getTime()<=Date.now());
     if(!ended) return json({error:"يمكن إعادة الإعلان بعد انتهاء الحملة فقط."},409);
     const [active]=await sql`SELECT id FROM public.ad_requests WHERE listing_id=${ad.listing_id}
@@ -540,6 +543,8 @@ async function api(request, env) {
     const body = await request.json().catch(() => null);
     if (!["active","rejected","reserved","sold"].includes(body?.status)) return json({ error: "حالة غير صالحة." }, 400);
     if (body.status === "active") {
+      const [currentListing] = await sql`SELECT status FROM public.domain_listings WHERE id=${parts[4]}::uuid`;
+      if (currentListing?.status === "sold") return json({error:"الدومين مسجل كمباع ولا يمكن إعادته إلى السوق بهذه العملية."},409);
       const [ad] = await sql`SELECT id FROM public.ad_requests WHERE listing_id=${parts[4]}::uuid AND status='approved' AND payment_status='confirmed' AND (ends_at IS NULL OR ends_at>now())`;
       if (!ad) return json({error:"لا يمكن نشر الدومين قبل اعتماد الإعلان الممول وتأكيد الدفع."},409);
     }
